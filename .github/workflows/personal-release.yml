@@ -23,7 +23,10 @@ jobs:
         include:
           - runner: macos-26-intel
             target: aarch64-apple-darwin
-            systems: linux darwin
+            systems: darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            systems: linux
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
             systems: windows

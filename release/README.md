@@ -37,10 +37,11 @@ repository secret or manual cache setup is required. The cache contains Cargo re
 dependencies, and build artifacts only; signing credentials, installers, and release bundles are
 never cached.
 
-The `servers` job also caches the generated `winc-server-*` helper binaries separately. Its key
-includes the release toolchain, lockfile, and the helper's source crates. When those inputs are
-unchanged, the job restores the four macOS/Linux or two Windows helpers and skips
-`cargo xtask server`; changing helper code safely causes a rebuild.
+The `servers` jobs also cache the generated `winc-server-*` helper binaries separately. Darwin
+helpers build on macOS, Linux musl helpers build on Ubuntu, and Windows helpers build on Windows;
+this avoids making the macOS runner cross-compile Linux. Each cache key includes the release
+toolchain, lockfile, and the helper's source crates. When those inputs are unchanged, the job
+restores the helpers and skips `cargo xtask server`; changing helper code safely causes a rebuild.
 
 By default macOS uses ad-hoc signatures. For notarization, protect the `personal-release`
 environment with trusted deployment branches before adding secrets. Export a Developer ID
