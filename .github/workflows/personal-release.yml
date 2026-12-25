@@ -11,8 +11,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: personal-release
+  cancel-in-progress: false
+
 jobs:
   servers:
+    if: github.ref == 'refs/heads/dev'
     strategy:
       matrix:
         include:
@@ -29,6 +34,7 @@ jobs:
         with:
           target: ${{ matrix.target }}
           source-sha: ${{ github.sha }}
+      - run: node release/common/personal-version.mjs
       - run: cargo xtask server ${{ matrix.systems }}
       - uses: actions/upload-artifact@v7
         with:
@@ -52,6 +58,7 @@ jobs:
     environment: personal-release
     env:
       TARGET: ${{ matrix.target }}
+      WINC_PERSONAL_RELEASE_URL: https://github.com/${{ github.repository }}/releases/latest
     defaults:
       run:
         shell: bash
@@ -66,6 +73,7 @@ jobs:
           pattern: helpers-*
           merge-multiple: true
           path: target/remote-server
+      - run: node release/common/personal-version.mjs
       - name: Configure updater
         env:
           WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
@@ -145,15 +153,17 @@ jobs:
           pattern: packages-*
           merge-multiple: true
           path: dist
-      - name: Create draft release
+      - name: Publish personal release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          base=$(cat VERSION)
+          node release/common/personal-version.mjs
           version=$(cat VERSION)
           cd dist
           packages=(*.dmg *.exe *.zip appcast-*.xml)
           [[ ${#packages[@]} == 7 ]]
           sha256sum "${packages[@]}" > SHA256SUMS
-          gh release create "personal-$version-$GITHUB_RUN_ID" --target "$GITHUB_SHA" \
-            --title "Winc $version · Personal $GITHUB_RUN_NUMBER" \
-            --notes "Offline SSH helpers included. Automatic updates use this GitHub Release. Windows unsigned. Apple notarization requested: ${{ inputs.notarize }}." *
+          gh release create "personal-$version" --target "$GITHUB_SHA" --latest \
+            --title "Winc $version" \
+            --notes "Based on upstream VERSION $base. Offline SSH helpers included. Updates use this fork only. Windows unsigned. Apple notarization requested: ${{ inputs.notarize }}." *

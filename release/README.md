@@ -16,7 +16,11 @@ branch. Add a repository secret named `WINC_UPDATE_PRIVATE_KEY` containing a bas
 32-byte Ed25519 seed (generate it once with `openssl rand -base64 32`) and keep it unchanged
 for every release. Run **Personal release** manually on a trusted branch. It uses the checked-out
 commit and publishes a GitHub Release whose `latest/download` URL is the in-app update channel.
-Bump `VERSION` before an upgrade so the installer can distinguish versions.
+Keep the upstream VERSION unchanged on dev. Only the runners append `-r.<run number>`, for example
+`0.3.1033-r.4`. Dispatch a new run for each release; retries retain the same number. Publish only
+from dev, with a stable upstream version. Keep this workflow and signing key across upgrades.
+Use `git fetch upstream dev` and `git merge upstream/dev` to sync, then test and push to origin.
+Only the manually dispatched personal workflow should publish Latest in this fork.
 
 The workflow publishes Apple silicon and Intel DMGs, Windows x64 setup and portable packages,
 their signed appcasts, and `SHA256SUMS`. Each package carries the six SSH helpers. Test the
