@@ -42,5 +42,9 @@ runs:
       env:
         TOOLCHAIN: ${{ steps.rust.outputs.name }}
       run: echo "RUSTUP_TOOLCHAIN=${TOOLCHAIN}" >> "$GITHUB_ENV"
-    # No compilation cache: a cache saved by one tag cannot be read by another, so every release
-    # builds from scratch.
+    # Release builds share dependency and target caches by target. Only dev writes caches; tag
+    # builds and retries can restore the default branch cache without changing it.
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: release-${{ inputs.target }}
+        save-if: ${{ github.ref == 'refs/heads/dev' }}

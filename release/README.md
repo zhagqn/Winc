@@ -27,6 +27,16 @@ their signed appcasts, and `SHA256SUMS`. Each package carries the six SSH helper
 packages before publishing. In a public fork, publishing makes them public. Windows packages
 remain unsigned unless a signing provider is configured.
 
+Release compilation uses GitHub Actions' `Swatinem/rust-cache` through
+`.github/actions/build-setup/action.yml`. The cache is separated by Rust target
+(`aarch64-apple-darwin`, `x86_64-apple-darwin`, and `x86_64-pc-windows-msvc`) so artifacts from
+different platforms are never mixed. Runs on `dev` save the cache; tag builds, release retries,
+and other branches only restore it. GitHub's cache automatically invalidates entries when the
+toolchain or dependency lockfile changes, and a miss falls back to a normal cold build. No
+repository secret or manual cache setup is required. The cache contains Cargo registries, git
+dependencies, and build artifacts only; signing credentials, installers, and release bundles are
+never cached.
+
 By default macOS uses ad-hoc signatures. For notarization, protect the `personal-release`
 environment with trusted deployment branches before adding secrets. Export a Developer ID
 Application identity including its private key from Keychain Access as a password-protected
