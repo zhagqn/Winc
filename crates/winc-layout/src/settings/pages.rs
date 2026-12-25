@@ -60,11 +60,11 @@ pub struct Modules {
     pub terminal: bool,
     /// 远程模块是否开启。
     pub remote: bool,
+    /// 语言服务器模块是否开启。
+    pub lsp: bool,
     /// 插件模块是否开启。
     pub plugins: bool,
-    /// 是否有插件提供语言服务器。
-    pub lsp: bool,
-    /// 是否有插件提供调试适配器。
+    /// 调试模块是否开启。
     pub debug: bool,
 }
 
@@ -88,45 +88,17 @@ impl SettingsPage {
         SettingsPage::About,
     ];
 
-    /// 返回分类栏列出的分类，顺序同 [`Self::ALL`]，不含已关闭的模块的页。没有插件提供语言服务器
-    /// 或调试适配器时不列出对应的页。
+    /// 返回分类栏列出的分类，顺序同 [`Self::ALL`]；模块关闭时不列出它的那一页。
     pub fn listed(modules: Modules) -> impl Iterator<Item = SettingsPage> {
         Self::ALL.into_iter().filter(move |&page| match page {
             SettingsPage::Git => modules.git,
             SettingsPage::Terminal => modules.terminal,
-            // 调试在终端中运行程序。
-            SettingsPage::Debug => modules.terminal && modules.debug,
-            SettingsPage::LanguageServices => modules.lsp,
             SettingsPage::Remote => modules.remote,
+            SettingsPage::LanguageServices => modules.lsp,
             SettingsPage::Plugins => modules.plugins,
+            SettingsPage::Debug => modules.debug,
             _ => true,
         })
-    }
-
-    /// 返回分类的稳定持久化键名，用于记住上次停留的分类页。
-    pub fn key(self) -> &'static str {
-        match self {
-            SettingsPage::General => "general",
-            SettingsPage::Appearance => "appearance",
-            SettingsPage::Editor => "editor",
-            SettingsPage::Files => "files",
-            SettingsPage::Markdown => "markdown",
-            SettingsPage::Format => "format",
-            SettingsPage::LanguageServices => "languageServices",
-            SettingsPage::Git => "git",
-            SettingsPage::Terminal => "terminal",
-            SettingsPage::Debug => "debug",
-            SettingsPage::Remote => "remote",
-            SettingsPage::Plugins => "plugins",
-            SettingsPage::Modules => "modules",
-            SettingsPage::Keys => "keys",
-            SettingsPage::About => "about",
-        }
-    }
-
-    /// 按 [`Self::key`] 还原分类页；未知键名返回 `None`。
-    pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|page| page.key() == key)
     }
 
     /// 返回分类的标题。
@@ -142,7 +114,7 @@ impl SettingsPage {
             SettingsPage::Plugins => t!("settings-page-plugins"),
             SettingsPage::Git => t!("settings-page-git"),
             SettingsPage::Terminal => t!("settings-page-terminal"),
-            SettingsPage::Debug => t!("settings-page-debug"),
+            SettingsPage::Debug => t!("settings-debug-module"),
             SettingsPage::Remote => t!("settings-page-remote"),
             SettingsPage::Modules => t!("settings-page-modules"),
             SettingsPage::Keys => t!("settings-page-keys"),
@@ -205,12 +177,7 @@ impl SettingsPage {
                 }
                 sections.push(group(
                     t!("settings-group-settings-file"),
-                    vec![
-                        S::OpenConfig,
-                        S::OpenProjectConfig,
-                        S::ExportSettings,
-                        S::ImportSettings,
-                    ],
+                    vec![S::OpenConfig, S::ExportSettings, S::ImportSettings],
                 ));
                 sections
             }
@@ -219,7 +186,6 @@ impl SettingsPage {
                 if cfg!(any(windows, target_os = "macos")) {
                     interface.push(S::SmoothScrolling);
                 }
-                interface.push(S::MouseWheelSpeed);
                 if !cfg!(target_os = "macos") {
                     interface.push(S::SystemTitleBar);
                 }
@@ -349,10 +315,8 @@ impl SettingsPage {
                         S::NewFileOnDoubleClick,
                         S::FullTabNames,
                         S::TabBarNavigation,
-                        S::TabActionCloseVisibility,
                         S::MaxTabs,
                         S::HttpResponseBeside,
-                        S::OpenPlacesBeside,
                     ],
                 ),
                 group(
@@ -506,7 +470,6 @@ impl SettingsPage {
                         vec![
                             S::GitCombinedDiff,
                             S::DiffInline,
-                            S::DiffAlign,
                             S::DiffCollapse,
                             S::DiffIndentHeuristic,
                             S::GitInlineBlame,
@@ -596,15 +559,17 @@ impl SettingsPage {
             }
             SettingsPage::Debug => vec![group(
                 t!("settings-group-debug-adapters"),
-                (listed.debug_adapters.iter())
-                    .map(|&name| S::DebugAdapter(name))
+                (winc_lsp::dap::ADAPTERS.iter())
+                    .map(|adapter| S::DebugAdapter(adapter.name))
                     .collect(),
             )],
             SettingsPage::Modules => vec![plain(vec![
                 S::GitModule,
                 S::TerminalModule,
                 S::RemoteModule,
+                S::LspModule,
                 S::PluginsModule,
+                S::DebugModule,
             ])],
             SettingsPage::Format => {
                 let tools = |ids: &[&'static str], make: fn(&'static str) -> Setting, add| {
@@ -624,7 +589,6 @@ impl SettingsPage {
                             S::InsertFinalNewline,
                             S::FormatOnSave,
                             S::FixOnSave,
-                            S::OrganizeImportsOnSave,
                             S::SkipOnSave,
                         ],
                     ),
@@ -646,18 +610,16 @@ impl SettingsPage {
                     Some(host) => kept(&t!("settings-section-lsp-servers-host", host = host)),
                     None => t!("settings-section-lsp-servers"),
                 };
-                let mut sections = vec![
+                vec![
                     plain(vec![
                         S::LspAutoStart,
                         S::LspInlayHints,
                         S::LspProblems,
                         S::LspInitializeTimeout,
                     ]),
-                    group(servers_title, servers.collect()),
-                ];
-                sections.retain(|section| !section.items.is_empty());
-                sections.extend(listed.plugin_lsp_sections());
-                sections
+                    // 与格式化页相同：没有列出的语言时只有「添加语言…」。
+                    group(servers_title, servers.chain([S::AddLspLanguage]).collect()),
+                ]
             }
             SettingsPage::Keys => Vec::new(),
             SettingsPage::About => vec![
@@ -666,7 +628,6 @@ impl SettingsPage {
                     t!("settings-group-updates"),
                     vec![S::CheckUpdates, S::Updates],
                 ),
-                group(t!("settings-group-privacy"), vec![S::Telemetry]),
                 group(
                     t!("settings-group-links"),
                     vec![
@@ -684,11 +645,11 @@ impl SettingsPage {
     }
 
     /// 返回这一页的第一项；切换到这一页时选中第一项。
-    pub fn first(self, listed: &Listed) -> Setting {
+    pub fn first(self) -> Setting {
         match self {
             SettingsPage::Keys => Setting::KeySearch,
             SettingsPage::Plugins => Setting::PluginSearch,
-            page => page.sections(listed)[0].items[0],
+            page => page.sections(&Listed::default())[0].items[0],
         }
     }
 }
@@ -713,15 +674,14 @@ impl Setting {
             | S::CloseWhenEmpty
             | S::QuitOnLastWindowClose => SettingsPage::General,
             S::Proxy | S::ProxyGit | S::ProxyAi => SettingsPage::General,
-            S::CheckUpdates | S::Telemetry => SettingsPage::About,
+            S::CheckUpdates => SettingsPage::About,
             S::Theme | S::LightTheme | S::DarkTheme | S::UiFont | S::UiSize | S::FontWeight => {
                 SettingsPage::Appearance
             }
             S::Zoom | S::StatusBar | S::Animations | S::SmoothScrolling | S::SystemTitleBar => {
                 SettingsPage::Appearance
             }
-            S::MouseWheelSpeed
-            | S::BackgroundImage
+            S::BackgroundImage
             | S::BackgroundFit
             | S::BackgroundOpacity
             | S::NewTheme(_)
@@ -757,13 +717,11 @@ impl Setting {
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames
             | S::TabBarNavigation
-            | S::TabActionCloseVisibility
             | S::CloseTabOnDoubleClick
             | S::RenameOnTabClick
             | S::NewFileOnDoubleClick
             | S::MaxTabs
-            | S::HttpResponseBeside
-            | S::OpenPlacesBeside => SettingsPage::Files,
+            | S::HttpResponseBeside => SettingsPage::Files,
             S::DefaultLanguage | S::DetectLanguageOnPaste | S::VimMode | S::VimClipboard => {
                 SettingsPage::Editor
             }
@@ -807,19 +765,20 @@ impl Setting {
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {
                 SettingsPage::Format
             }
-            S::OrganizeImportsOnSave => SettingsPage::Format,
             S::FixCommand(_) | S::AddLanguage | S::AddFixLanguage => SettingsPage::Format,
             S::LspAutoStart
             | S::LspInlayHints
             | S::LspProblems
             | S::LspInitializeTimeout
-            | S::LspCommand(..) => SettingsPage::LanguageServices,
-            S::PluginValue(_, _, _, page) => page,
+            | S::LspCommand(..)
+            | S::AddLspLanguage => SettingsPage::LanguageServices,
             S::TerminalShell
             | S::TerminalTmux
             | S::TerminalPosition
             | S::TerminalTabPosition
-            | S::TerminalFont => SettingsPage::Terminal,
+            | S::TerminalFont => {
+                SettingsPage::Terminal
+            }
             S::TerminalSize
             | S::TerminalFullWidth
             | S::TerminalLineHeight
@@ -846,7 +805,6 @@ impl Setting {
             | S::GitConfirmCommitAll
             | S::GitTree
             | S::DiffInline
-            | S::DiffAlign
             | S::DiffCollapse
             | S::DiffIndentHeuristic => SettingsPage::Git,
             S::GitCombinedDiff | S::GitScanDepth => SettingsPage::Git,
@@ -873,9 +831,7 @@ impl Setting {
             | S::AiHeader(_)
             | S::AddAiHeader => SettingsPage::Git,
             S::ExplorerMenu | S::FileAssociations | S::DefaultApps => SettingsPage::General,
-            S::OpenConfig | S::OpenProjectConfig | S::ExportSettings | S::ImportSettings => {
-                SettingsPage::General
-            }
+            S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,
             S::InstallPlugin
             | S::PluginSearch
             | S::PluginCategory
@@ -889,7 +845,6 @@ impl Setting {
             | S::PluginReset(..)
             | S::PluginResetAll(_)
             | S::PluginGlobalScope
-            | S::PluginOwnSettings(_)
             | S::PluginProject
             | S::PluginProblem(..)
             | S::PluginRequired(..)
@@ -899,6 +854,7 @@ impl Setting {
             | S::PluginLog(_)
             | S::PluginShown(..)
             | S::PluginFilePage(..)
+            | S::PluginValue(..)
             | S::PluginRememberedEmpty(_)
             | S::PluginRememberedValue(..)
             | S::PluginEditInputs(_)
@@ -913,9 +869,12 @@ impl Setting {
             | S::CommunityStatus
             | S::CommunityRetry
             | S::CommunityPlugin(_) => SettingsPage::Plugins,
-            S::GitModule | S::TerminalModule | S::RemoteModule | S::PluginsModule => {
-                SettingsPage::Modules
-            }
+            S::GitModule
+            | S::TerminalModule
+            | S::RemoteModule
+            | S::LspModule
+            | S::PluginsModule
+            | S::DebugModule => SettingsPage::Modules,
             S::DebugAdapter(_) => SettingsPage::Debug,
             S::RemoteRememberPasswords | S::RemoteGitIdentity => SettingsPage::Remote,
             S::RemoteServerDir
@@ -954,15 +913,7 @@ pub fn search_sections(query: &str, listed: &Listed, modules: Modules) -> Vec<Se
                 let whole = whole || section.title.is_some_and(named);
                 (section.items.into_iter())
                     .filter(|s| s.control() != SettingControl::Action)
-                    // 插件模块开启时，插件的设置在插件页的结果中列出。
-                    .filter(move |s| !(modules.plugins && matches!(s, Setting::PluginValue(..))))
-                    .filter(move |s| {
-                        let value = listed.plugin_value(*s);
-                        whole
-                            || s.matches(query)
-                            || listed.names_server(*s, query)
-                            || value.is_some_and(|v| named(&v.title) || named(&v.description))
-                    })
+                    .filter(move |s| whole || s.matches(query))
             });
             items.collect()
         };

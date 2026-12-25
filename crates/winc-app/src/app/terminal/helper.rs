@@ -9,7 +9,7 @@ pub(super) use launch::{
     Integration, Launch, bytes_path, default_shell_applies, environment, launch, os_bytes,
     posix_dir, remote_command_launch,
 };
-use launch::{apply_agent, apply_docker, helper_path, integration_dir, local_cwd};
+use launch::{apply_agent, helper_path, integration_dir, local_cwd};
 #[cfg(all(test, unix))]
 use launch::{remote_launch, windows_launch};
 pub(in crate::app) use launch::{reported_path, terminal_path};
@@ -32,10 +32,11 @@ impl App {
         self.vertical_list_in(card)
     }
 
-    /// 竖向列表中的终端条目区域（纯会话树，顶部不混入「新建终端」行）。
+    /// 竖向列表中的终端条目区域，顶部留给新建入口。
     pub(crate) fn terminal_tab_rows(&self) -> Option<Rect> {
         let list = self.terminal_tab_list()?;
-        let top = (list.y + strip::TAB_GAP).min(list.bottom());
+        let top =
+            (list.y + winc_theme::TREE_ROW + strip::TAB_GAP + strip::LIST_GAP).min(list.bottom());
         Some(Rect::new(list.x, top, list.w, list.bottom() - top))
     }
 
@@ -313,7 +314,6 @@ impl App {
             // 程序由用户决定是否再次运行。
             let focused = t.tab().map(|tab| tab.id);
             let (mut wanted, mut columns, mut active) = (Vec::new(), Vec::new(), 0);
-            t.want_splits.clear();
             for at in 0..t.group_count() {
                 let tabs = match t.groups.get_mut(at) {
                     Some(group) if at != t.group_at => {
@@ -322,28 +322,25 @@ impl App {
                     }
                     _ => std::mem::take(&mut t.tabs),
                 };
-                for mut tab in tabs {
-                    if let Some(layout) = tab.saved_split(false) {
-                        t.want_splits.resize(wanted.len(), None);
-                        t.want_splits.push(Some(layout));
-                    }
+                // 拆分出的终端各自重开成一个标签，按原来的排列顺序。
+                let shells = tabs.into_iter().flat_map(|mut tab| {
                     let split = tab.split.take();
-                    let (mut panes, pane_at) =
+                    let (mut panes, at) =
                         split.map_or((Vec::new(), 0), |split| (split.others, split.at));
-                    panes.insert(pane_at, tab);
-                    for tab in panes.into_iter().filter(|tab| tab.run.is_none()) {
-                        if Some(tab.id) == focused {
-                            active = wanted.len();
-                        }
-                        columns.push(at);
-                        wanted.push(tab);
+                    panes.insert(at, tab);
+                    panes
+                });
+                for tab in shells.filter(|tab| tab.run.is_none()) {
+                    if Some(tab.id) == focused {
+                        active = wanted.len();
                     }
+                    columns.push(at);
+                    wanted.push(tab);
                 }
             }
             t.want_active = Some(active);
             t.want_names = wanted.iter().map(|tab| tab.name.clone()).collect();
             t.want_shells = wanted.iter().map(|tab| tab.shell.clone()).collect();
-            t.want_tmux_sessions = wanted.iter().map(|tab| tab.tmux_session.clone()).collect();
             // 辅助进程意外退出时没来得及保存：重开的终端另起文件名，不写回旧的输出。
             t.want_outputs.clear();
             t.want_into.clear();
@@ -377,16 +374,15 @@ impl App {
         }
         let (cwd, name, old, shell) =
             (tab.cwd.clone(), tab.name.clone(), tab.id, tab.shell.clone());
-        let tmux_session = tab.tmux_session.clone();
         // 拆分过的标签里新终端排在旧终端旁边，不另起一个标签。
         let layout = tab.split.as_ref().map(|split| split.layout.clone());
         let split = layout.is_some();
         if split || t.editor_document().is_some() {
             t.split_into = Some((old, None));
         }
-        // 先建新的再关旧的：关掉最后一个标签时辅助进程跟着退出（见 `close_terminal_now`），
+        // 先建新的再关旧的：关掉最后一个标签时辅助进程跟着退出（见 `close_terminal_tab_now`），
         // 只有这一个标签时不必为了重开换一个辅助进程。
-        self.new_terminal_tab_with(cwd, shell, tmux_session);
+        self.new_terminal_tab_with(cwd, shell);
         self.close_terminal_now(old);
         let t = &mut self.terminal;
         // 新标签排在最后，挪回原来的位置，名字不变（辅助进程还没准备好、标签还没建出来时名字
@@ -519,11 +515,7 @@ impl App {
                 .settling
                 .is_some_and(|(_, at)| now >= at + RESIZE_SETTLE);
             if moving || !(changed && quiet || settled) {
-                let at = if moving {
-                    now
-                } else {
-                    tab.settling.map_or(now, |(_, at)| at)
-                };
+                let at = tab.settling.map_or(now, |(_, at)| at);
                 due = earliest(due, Some(at + RESIZE_SETTLE));
                 return;
             }
@@ -642,8 +634,6 @@ impl App {
         let outputs_dir = self.terminal_outputs_dir();
         let open_host = self.open_folder_host();
         let right = self.terminal_right();
-        let docker_vars = self.format.formatter.shell().vars_now();
-        let docker_env = docker_vars.as_deref().map(Vec::as_slice);
         let t = &mut self.terminal;
         // 先拿出来：建标签时要改各栏，最后放回去。
         let Some(owned) = t.client.take() else {
@@ -655,18 +645,16 @@ impl App {
         if let Some((cwd, shell, integration, python)) = spawn.filter(|_| t.error.is_none()) {
             let names = std::mem::take(&mut t.want_names);
             let shells = std::mem::take(&mut t.want_shells);
-            let tmux_sessions = std::mem::take(&mut t.want_tmux_sessions);
             let intos = std::mem::take(&mut t.want_into);
             let editors = std::mem::take(&mut t.want_editor);
             let columns = std::mem::take(&mut t.want_groups);
-            let splits = std::mem::take(&mut t.want_splits);
-            let mut restoring = None;
             let outputs = std::mem::take(&mut t.want_outputs);
             // 等着送的输入给建好以后要看的那个标签：新建的（排在最后），或者重开时原来看的那个。
-            let target = t.want_active.unwrap_or(t.want.len().saturating_sub(1));
+            let target = t
+                .want_active
+                .unwrap_or(t.tab_count() + t.want.len().saturating_sub(1));
             // 同时新建的标签共用一次读取的结果。
             let base = winc_backend::local::environment();
-            let tmux = std::cell::LazyCell::new(tmux_path);
             for (i, want) in std::mem::take(&mut t.want).into_iter().enumerate() {
                 t.next_id = t.next_id.wrapping_add(1);
                 let id = t.next_id;
@@ -698,14 +686,14 @@ impl App {
                     false => None,
                 };
                 let python = python.get(i).cloned().unwrap_or(TermPython::Off);
-                let integrated = match &integration {
-                    Some(_) if self.config.terminal_shell_integration != Some(false) => {
-                        Integration::On {
-                            prompt,
-                            python: python.clone(),
-                        }
-                    }
-                    _ => Integration::Off,
+                let local_tmux = self.config.terminal_tmux == Some(true) && host.is_none();
+                let integrated = match (&integration, self.config.terminal_shell_integration) {
+                    (Some(_), Some(false)) if !local_tmux => Integration::Off,
+                    (Some(_), _) => Integration::On {
+                        prompt,
+                        python: python.clone(),
+                    },
+                    (None, _) => Integration::Off,
                 };
                 let shell = chosen.as_deref().or(shell.as_deref());
                 let group = columns.get(i).copied().unwrap_or(t.group_at);
@@ -729,26 +717,16 @@ impl App {
                 });
                 let mut env = environment(base.clone(), prompt, &python, git_editor);
                 apply_agent(&mut env);
-                apply_docker(&mut env, host.as_ref(), docker_env);
-                let tmux_session = if self.config.terminal_tmux == Some(true)
-                    && host.is_none()
-                    && integration.is_some()
-                    && let Some(program) = launch.tmux_shell(&env)
-                    && let Some(bin) = tmux.as_ref()
-                {
-                    let session = tmux_sessions
-                        .get(i)
-                        .cloned()
-                        .flatten()
-                        .unwrap_or_else(|| format!("winc-{}", output::new_name()));
-                    env.push((b"WINC_TMUX_SHELL".to_vec(), program));
+                if self.config.terminal_tmux == Some(true) && cfg!(unix) && host.is_none() {
                     env.push((b"WINC_TMUX".to_vec(), b"1".to_vec()));
-                    env.push((b"WINC_TMUX_SESSION".to_vec(), session.as_bytes().to_vec()));
-                    env.push((b"WINC_TMUX_BIN".to_vec(), os_bytes(bin.as_os_str())));
-                    Some(session)
-                } else {
-                    None
-                };
+                    env.push((
+                        b"WINC_TMUX_SESSION".to_vec(),
+                        format!("winc-{}-{}", std::process::id(), id).into_bytes(),
+                    ));
+                    if let Some(program) = &launch.program {
+                        env.push((b"WINC_TMUX_SHELL".to_vec(), program.clone()));
+                    }
+                }
                 let spawn = ToHelper::Spawn {
                     tab: id,
                     program: launch.program,
@@ -765,7 +743,7 @@ impl App {
                 };
                 channel::start(client, launch.remote, spawn);
                 let mut typed = false;
-                if i == target
+                if t.tab_count() == target
                     && let Some(bytes) = t.pending_input.take()
                 {
                     typed = true;
@@ -780,9 +758,6 @@ impl App {
                 tab.slack = slack;
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
-                self.window.session_due |= tmux_session.is_some();
-                tab.tmux_bin = tmux_session.as_ref().and_then(|_| tmux.as_ref().cloned());
-                tab.tmux_session = tmux_session;
                 tab.typed = typed;
                 tab.output = output;
                 tab.set_host_shown(host.is_some() && host != open_host);
@@ -790,17 +765,6 @@ impl App {
                 // shell 报告当前目录之前先记下启动目录：此时重启标签或保存现场仍回到这里，
                 // 远端的终端不会因目录为空而换成本机的 shell。
                 tab.cwd = dir;
-                if let Some(Some(layout)) = splits.get(i) {
-                    restoring = Some((layout, layout.pane_count(), Vec::new()));
-                }
-                if let Some((layout, count, mut panes)) = restoring.take() {
-                    panes.push(tab);
-                    if panes.len() < count {
-                        restoring = Some((layout, count, panes));
-                        continue;
-                    }
-                    tab = TermTab::from_split(panes, layout);
-                }
                 // 拆分出的终端加进原来的标签，排在前台终端的后面并成为前台。
                 let into = intos
                     .get(i)
@@ -867,9 +831,6 @@ impl App {
                 {
                     apply_agent(&mut start.env);
                 }
-                let dir = start.entry.working_directory();
-                let host = winc_backend::locate(&dir).map(|at| at.target);
-                apply_docker(&mut start.env, host.as_ref(), docker_env);
                 let id = start.reserved.unwrap_or_else(|| t.reserve_id());
                 let instance = start.instance.unwrap_or_else(|| t.reserve_instance());
                 let spawn = ToHelper::Spawn {
@@ -891,9 +852,6 @@ impl App {
                 tab.instance = instance;
                 tab.slack = slack;
                 tab.name = start.label;
-                tab.set_host_shown(host.is_some() && host != open_host);
-                tab.set_remote_target(host);
-                tab.cwd = os_bytes(dir.as_os_str());
                 tab.run = Some(start.entry);
                 match old {
                     Some((at, old)) => {
@@ -1208,9 +1166,8 @@ impl App {
                         winc_i18n::t!("terminal-start-failed", program = program, error = error)
                     }
                 };
-                self.advance_compound_run(id, 1);
                 // 只是这个终端起不来（shell 不存在等）：说一声，其他标签和新开的终端不受影响。
-                if let Some((index, gone)) = self.terminal.remove_terminal(id) {
+                if let Some((index, gone)) = t.remove_terminal(id) {
                     self.forget_terminal_tab(id);
                     let t = &mut self.terminal;
                     if gone && (t.active > index || t.active >= t.tabs.len()) {

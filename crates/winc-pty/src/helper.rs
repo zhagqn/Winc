@@ -98,8 +98,6 @@ struct Tab {
     eof: bool,
     /// 读到了、这一轮的工作量用完时还没交给终端仿真的输出，下一轮先处理。
     unfed: Vec<u8>,
-    /// 本地进程已回收，等最后的输出处理完后再报告退出码和信号。
-    exit: Option<(i32, Option<u8>)>,
     /// 开始等待同步输出结束的时刻；不在同步中时为 `None`。
     sync_since: Option<Instant>,
     /// 上次查到的前台进程（进程号、名字），用于发现前台程序的变化；名字用于发现同一进程的 `exec`。
@@ -133,7 +131,6 @@ impl Tab {
             pasting: None,
             eof: false,
             unfed: Vec::new(),
-            exit: None,
             sync_since: None,
             process: None,
             process_checked: None,
@@ -164,8 +161,6 @@ impl Tab {
 
 /// 已经关掉、等进程组退出的终端。
 struct Closing {
-    #[cfg(unix)]
-    tmux_stop: Option<std::process::Child>,
     /// 关掉的伪终端，等进程组退出后释放。
     pty: Pty,
     /// 关掉时的前台作业的进程组（见 `Pty::foreground_group`）。
@@ -220,10 +215,7 @@ pub fn run() -> io::Result<()> {
         buf: vec![0; READ_CHUNK],
     };
     #[cfg(windows)]
-    {
-        pty::restore_ctrl_c();
-        pty::read_stdin_in_background();
-    }
+    pty::read_stdin_in_background();
     helper.send(&FromHelper::Hello {
         magic: MAGIC,
         version: VERSION,
@@ -246,15 +238,11 @@ impl Helper {
     /// 挂断终端和它的前台作业，到期仍未退出时由 [`Helper::kill_overdue`] 结束。
     fn close(&mut self, pty: pty::Pty) {
         let job = pty.foreground_group();
-        #[cfg(windows)]
-        pty.abandon_output();
         pty.hang_up();
         if let Some(job) = job {
             pty::hang_up_job(job);
         }
         self.closing.push(Closing {
-            #[cfg(unix)]
-            tmux_stop: None,
             pty,
             job,
             reaped: false,
@@ -418,7 +406,7 @@ impl Helper {
         let kills = self.closing.iter().filter_map(|c| c.kill_at);
         let stops = (self.tabs.values()).filter_map(|t| t.stopping.map(|(_, at)| at));
         let jobs = (self.closing.iter())
-            .filter(|c| c.reaped)
+            .filter(|c| c.reaped && c.job.is_some())
             .map(|_| now + JOB_POLL);
         let processes = (self.tabs.values())
             .filter(|t| t.process_due)
@@ -555,22 +543,6 @@ impl Helper {
                     && tab.stopping.is_none()
                 {
                     let job = pty.foreground_group();
-                    #[cfg(unix)]
-                    if let Some(tmux) = &pty.tmux {
-                        match tmux.stop(pty.session()) {
-                            Ok(child) => {
-                                self.closing.push(Closing {
-                                    tmux_stop: Some(child),
-                                    pty: tab.pty.take().unwrap(),
-                                    job,
-                                    reaped: false,
-                                    kill_at: Some(Instant::now() + HANGUP_GRACE),
-                                });
-                                return;
-                            }
-                            Err(error) => eprintln!("winc-pty: 无法结束 tmux 会话：{error}"),
-                        }
-                    }
                     // 停止时连同脱离控制台的进程一起结束；关闭终端时这些进程继续运行。
                     #[cfg(windows)]
                     pty.stop_all();
@@ -685,8 +657,6 @@ impl Helper {
             program.clone()
         };
 
-        #[cfg(unix)]
-        let require_cwd = !banner.is_empty() && !cwd.is_empty();
         // 没给目录时从家目录开始。
         let cwd = if cwd.is_empty() {
             lookup(&env, pty::HOME).unwrap_or(b"/")
@@ -698,11 +668,8 @@ impl Helper {
             argv0: &argv0,
             args: &args,
             cwd,
-            #[cfg(unix)]
-            require_cwd,
             env: &env,
             size,
-            #[cfg(windows)]
             inherit_cursor: !replay.is_empty() || !banner.is_empty(),
         };
         match Pty::spawn(&command) {
@@ -766,46 +733,28 @@ impl Helper {
         term
     }
 
-    /// 回收退出的子进程：先读出剩下的输出，再挂断它留下的进程组。
-    ///
-    /// 退出码由 [`Helper::send_frames`] 在输出处理完后报告。
+    /// 回收退出的子进程：先读完剩下的输出，再挂断它留下的进程组并报退出。
     ///
     /// 收到 SIGCHLD 后调用。多个子进程先后退出时信号可能合并为一次，因此检查所有终端。
     fn reap(&mut self) {
-        for tab in self.tabs.values_mut() {
+        let mut exited = Vec::new();
+        let buf = &mut self.buf;
+        for (&id, tab) in &mut self.tabs {
             let Some(pty) = &tab.pty else { continue };
-            let Some(exit) = pty.try_wait() else { continue };
-            // Windows 的退出码可以重复查询，先让事件循环取完读线程缓存的输出。
-            #[cfg(windows)]
-            if !tab.eof {
-                continue;
-            }
-            // Unix 只收到一次退出通知。关闭主端前取出剩余字节，限制后台进程仍在写入时的读取量。
-            #[cfg(unix)]
-            while !tab.eof && tab.unfed.len() < READ_BUDGET {
-                let want = self.buf.len().min(READ_BUDGET - tab.unfed.len());
-                match pty.read(&mut self.buf[..want]) {
-                    Ok(0) => break,
-                    Ok(n) => tab.unfed.extend_from_slice(&self.buf[..n]),
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                    Err(_) => break,
+            if let Some((code, signal)) = pty.try_wait() {
+                // 先把剩下的输出读完再报退出。
+                read_output(tab, buf, READ_BUDGET);
+                tab.exited(code);
+                // shell 退出后，留在后台、还占着这个终端的进程一起挂断。
+                if let Some(pty) = tab.pty.take() {
+                    pty.hang_up_group();
                 }
+                tab.input.clear();
+                exited.push((id, code, signal));
             }
-            tab.exit = Some(exit);
-            tab.input.clear();
-            pty.hang_up_group();
-            if let Some(pty) = tab.pty.take()
-                && let Some((job, at)) = tab.stopping.take()
-            {
-                self.closing.push(Closing {
-                    #[cfg(unix)]
-                    tmux_stop: None,
-                    pty,
-                    job,
-                    reaped: true,
-                    kill_at: Some(at),
-                });
-            }
+        }
+        for (tab, code, signal) in exited {
+            self.send(&FromHelper::Exited { tab, code, signal });
         }
     }
 
@@ -822,27 +771,14 @@ impl Helper {
         }
     }
 
-    /// 释放 shell 和前台作业都已退出的关掉的终端，shell 的进程组中还有进程时等到宽限期结束。
+    /// 释放 shell 和前台作业都已退出的关掉的终端。
     ///
     /// 每一轮都看：只等 shell 时，忽略 SIGHUP 的作业还没等到 SIGKILL 就会漏掉；作业退出时没有
     /// SIGCHLD，不能只在 [`Helper::reap`] 里看。关闭的终端只有几个，`waitpid` 不阻塞。
     fn settle_closing(&mut self) {
         self.closing.retain_mut(|closing| {
-            #[cfg(unix)]
-            if let Some(child) = &mut closing.tmux_stop {
-                if matches!(child.try_wait(), Ok(None)) {
-                    return true;
-                }
-                closing.tmux_stop = None;
-                closing.pty.hang_up();
-                if let Some(job) = closing.job {
-                    pty::hang_up_job(job);
-                }
-            }
             closing.reaped = closing.reaped || closing.pty.try_wait().is_some();
-            !closing.reaped
-                || closing.job.is_some_and(pty::job_alive)
-                || (closing.kill_at.is_some() && pty::job_alive(closing.pty.session()))
+            !closing.reaped || closing.job.is_some_and(pty::job_alive)
         });
     }
 
@@ -853,10 +789,6 @@ impl Helper {
         let now = Instant::now();
         for closing in &mut self.closing {
             if closing.kill_at.is_some_and(|at| now >= at) {
-                #[cfg(unix)]
-                if let Some(child) = &mut closing.tmux_stop {
-                    let _ = child.kill();
-                }
                 closing.pty.kill(closing.reaped);
                 if let Some(job) = closing.job {
                     pty::kill_job(job, Some(closing.pty.session()));
@@ -907,18 +839,6 @@ impl Helper {
         let mut messages = Vec::new();
 
         for (&id, tab) in &mut self.tabs {
-            if let Some((code, signal)) = tab.exit {
-                read_output(tab, &mut self.buf, READ_BUDGET);
-                if tab.unfed.is_empty() {
-                    tab.exit = None;
-                    tab.exited(code);
-                    messages.push(FromHelper::Exited {
-                        tab: id,
-                        code,
-                        signal,
-                    });
-                }
-            }
             for event in coalesce(tab.term.take_events()) {
                 messages.push(FromHelper::Event { tab: id, event });
             }
@@ -1343,7 +1263,6 @@ fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
         b"WINC_TMUX",
         b"WINC_TMUX_SESSION",
         b"WINC_TMUX_SHELL",
-        b"WINC_TMUX_BIN",
     ];
     // 开出终端的应用的地址，终端中的 `winc --wait` 据此交给它打开。
     const OWNER: &[u8] = b"WINC_TERMINAL";
