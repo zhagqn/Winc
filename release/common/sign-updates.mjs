@@ -9,9 +9,10 @@ import { signingKey, signBytes, signFeed, verifyFeed, verificationKey, publicKey
 const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 // Download URLs point at the configured update channel, which serves each version's files.
-function signUpdates({ platform, version, bundle, key }) {
+function signUpdates({ platform, version, bundle, key, nsisOnly }) {
   const specs = releaseAssets(platform, version);
-  const packages = specs.filter((spec) => spec.update);
+  if (nsisOnly && platform !== "windows-x64") throw new Error("--nsis-only requires windows-x64");
+  const packages = specs.filter((spec) => spec.update && (!nsisOnly || spec.directory === "nsis"));
   for (const spec of packages) requireFile(join(bundle, spec.directory, spec.name));
   const items = [];
   for (const spec of packages) {
@@ -39,6 +40,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const args = process.argv.slice(2);
     const value = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
     if (!value("--platform") || !value("--bundle")) throw new Error("--platform and --bundle are required");
-    signUpdates({ platform: value("--platform"), version: currentVersion(), bundle: value("--bundle"), key: signingKey() });
+    signUpdates({ platform: value("--platform"), version: currentVersion(), bundle: value("--bundle"), key: signingKey(), nsisOnly: args.includes("--nsis-only") });
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

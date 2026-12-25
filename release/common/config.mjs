@@ -51,7 +51,7 @@ function main() {
   else process.stdout.write(`${JSON.stringify(config)}\n`);
   if (process.env.GITHUB_ENV) {
     appendFileSync(process.env.GITHUB_ENV,
-      `WINC_UPDATE_CHANNEL_BASE=${channelBase(version)}\nWINC_UPDATE_CHANNELS=${config.updateChannels}\nWINC_UPDATE_PUBLIC_KEY=${config.updatePublicKey}\n`);
+      `WINC_UPDATE_CHANNEL_BASE=${channelBase(config.version)}\nWINC_UPDATE_CHANNELS=${config.updateChannels}\nWINC_UPDATE_PUBLIC_KEY=${config.updatePublicKey}\n`);
   }
 }
 

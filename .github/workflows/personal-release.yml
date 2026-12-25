@@ -100,11 +100,9 @@ jobs:
             bash release/macos/package.sh sign-dmg "$TARGET"
             xcrun stapler validate target/"$TARGET"/release/bundle/dmg/*.dmg
           fi
-          bash release/macos/package.sh appcast "$TARGET"
           codesign --verify --deep --strict "target/$TARGET/release/bundle/macos/winc.app"
           hdiutil verify target/"$TARGET"/release/bundle/dmg/*.dmg
           cp target/"$TARGET"/release/bundle/dmg/*.dmg dist/
-          cp target/"$TARGET"/release/bundle/updates/appcast-*.xml dist/
       - name: Package Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -115,8 +113,18 @@ jobs:
           choco install nsis --version=3.11 --allow-downgrade --yes --no-progress
           ./release/windows/package.ps1 -Phase installers -Target $env:TARGET -Offline
           ./release/windows/package.ps1 -Phase portable -Target $env:TARGET -Offline
-          node release/common/sign-updates.mjs --platform windows-x64 --bundle $release/bundle
-          Copy-Item "$release/bundle/nsis/*-setup.exe", "$release/bundle/portable/*-portable.zip", "$release/bundle/updates/appcast-*.xml" dist
+          Copy-Item "$release/bundle/nsis/*-setup.exe", "$release/bundle/portable/*-portable.zip" dist
+      - name: Sign final packages and update feeds
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+        run: |
+          bundle="target/$TARGET/release/bundle"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            node release/common/sign-updates.mjs --platform windows-x64 --bundle "$bundle" --nsis-only
+          else
+            bash release/macos/package.sh appcast "$TARGET"
+          fi
+          cp "$bundle"/updates/appcast-*.xml dist/
       - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.target }}
