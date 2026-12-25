@@ -5,11 +5,11 @@
 
 ## 任务列表（按优先级）
 - [x] T1 同步 `upstream/dev` 并保留本地二开 | 覆盖: D1 | 依赖: 无 | 完成: 已合并上游基线，并将官方同步改动按应用/编辑器与平台/工具链两批提交 | 验证: 合并历史、冲突标记和关键本地实现核对通过
-- [x] T2 完成个人 Release 与自动更新工作流 | 覆盖: D2 | 依赖: T1 | 完成: 记录个人版本号、GitHub Release workflow、安装包签名/公证入口和更新 feed 规则 | 验证: run `51750263123` 成功发布 `0.3.1030-r.6`；Apple 公证未启用
+- [x] T2 完成个人 Release 与自动更新工作流 | 覆盖: D2 | 依赖: T1 | 完成: 记录个人版本号、GitHub Release workflow、安装包签名/公证入口和更新 feed 规则；修复 macOS Sparkle 对 `-r.N` 后缀不比较的问题 | 验证: run `51758642353` 成功发布 `0.3.1030-r.7`；ARM64 DMG 的 `CFBundleVersion` 为 `0.3.1030.7`，appcast 签名通过；Apple 公证未启用
 - [x] T3 保持窗口级布局和终端设置独立 | 覆盖: D3 | 依赖: T1 | 完成: 面板尺寸、终端 dock 位置、底部通栏默认值与窗口覆盖状态按窗口保存，不回写全局默认 | 验证: 窗口生命周期和面板实现核对通过；GUI 多窗口实测待补
 - [x] T4 增加可选本机 tmux 模式 | 覆盖: D4 | 依赖: T3 | 完成: 设置项可切换，启用前检查 tmux，本机终端进入独立 session，SSH/WSL/其他远端不注入 tmux | 验证: `tmux -V`、假 tmux 参数、zsh/bash 语法和静态 diff 检查通过
 - [x] T5 引入 agentwork 工作流基础设施 | 覆盖: D5 | 依赖: 无 | 完成: 加入 `AGENTS.md`、`.shared/` 约束/命令/脚本及多平台适配入口，保留 active Case | 验证: Case audit 和 strict-flow 检查通过
-- [ ] T6 完成跨平台构建、发布和 GUI 行为闭环 | 覆盖: D6 | 依赖: T2,T3,T4,T5 | 完成: Rust 构建/测试、Windows GUI/安装/SSH、macOS 公证和 GitHub Actions 实跑均通过 | 验证: 待工具链、凭据、Actions 和图形环境可用
+- [ ] T6 完成跨平台构建、发布和 GUI 行为闭环 | 覆盖: D6 | 依赖: T2,T3,T4,T5 | 完成: Rust 构建/测试、Windows GUI/安装/SSH、macOS 公证和 GitHub Actions 实跑均通过 | 验证: 个人 Release Actions 已通过；Rust 本机测试、Windows GUI/安装/SSH、macOS 公证和 Windows ARM64 远端程序仍待完成
 
 ## 已确认结论（工作快照）
 ### 目标
@@ -99,13 +99,19 @@
 
 ## 风险 / 阻塞
 - 当前环境没有 `cargo`/`rustc` 或 `fish`，Rust 编译/测试和 fish 语法检查未运行。
-- GitHub Actions 尚未实际跑通；Mac 本机没有 Developer ID Application 证书和公证凭据，Windows GUI、安装流程、SSH 连接和 Windows ARM64 远端程序尚未实测/构建。
+- 个人 GitHub Actions 发布已实际跑通（run `51758642353`）；Mac 本机没有 Developer ID Application 证书和公证凭据，Windows GUI、安装流程、SSH 连接和 Windows ARM64 远端程序尚未实测/构建。
 - tmux session 目前按终端独立创建，但本轮不做 Winc 重启恢复或关闭清理。
 - SSH 远端明确保持非 tmux；本轮未做 SSH GUI 连接实测。
 - 官方同步改动已按应用/编辑器与平台/工具链拆分提交；后续如继续跟进 upstream/dev，仍需沿用相同边界。
 - `.agentwork/bootstrap-install-state.json` 是本机 bootstrap 状态，默认不纳入项目提交；当前仅该目录保持未跟踪。
 
 ## 审查记录
+### 2026-12-25 17:43
+- 变更：修复 Sparkle 默认比较器忽略 `0.3.1030-r.N` 后缀的问题；macOS 的 `CFBundleVersion` 与 appcast `sparkle:version` 使用数字第四段，显示版本保持 `0.3.1030-r.N`。
+- 验证：Node 脚本语法和版本转换断言通过；本机无 `cargo`，Rust 测试未运行；GitHub Actions run `51758642353` 成功，Release `personal-0.3.1030-r.7` 为 Latest，ARM64 DMG/appcast 字段和签名已核对。
+- 结论：旧 `r.4` 可识别 `r.7`；后续个人 Release 仍沿用 `r.<run number>`，macOS 更新比较不再依赖非数字后缀。
+- 风险/待办：本次仍为 `notarize=false`；GUI 更新安装实测和 Apple 公证验证留待后续。
+
 ### 2026-12-25 16:38
 - 变更：`macos-15-intel` 连续两次在 15 分钟队列上限取消后，切换到 `macos-26-intel`；个人发布 run `51750263123` 成功完成。
 - 验证：GitHub Release `personal-0.3.1030-r.6` 已发布为 Latest，包含 ARM64/Intel DMG、Windows x64 安装/便携包、3 个 appcast 和 `SHA256SUMS`；目标提交为 `0e42ad454`。
