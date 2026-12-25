@@ -5,7 +5,7 @@
 
 ## 任务列表（按优先级）
 - [x] T1 同步 `upstream/dev` 并保留本地二开 | 覆盖: D1 | 依赖: 无 | 完成: 已合并上游基线，并将官方同步改动按应用/编辑器与平台/工具链两批提交 | 验证: 合并历史、冲突标记和关键本地实现核对通过
-- [x] T2 完成个人 Release 与自动更新工作流 | 覆盖: D2 | 依赖: T1 | 完成: 记录个人版本号、GitHub Release workflow、安装包签名/公证入口和更新 feed 规则 | 验证: release 文档、脚本和已有安装包校验通过；GitHub Actions 尚未实际跑通
+- [x] T2 完成个人 Release 与自动更新工作流 | 覆盖: D2 | 依赖: T1 | 完成: 记录个人版本号、GitHub Release workflow、安装包签名/公证入口和更新 feed 规则 | 验证: run `51750263123` 成功发布 `0.3.1030-r.6`；Apple 公证未启用
 - [x] T3 保持窗口级布局和终端设置独立 | 覆盖: D3 | 依赖: T1 | 完成: 面板尺寸、终端 dock 位置、底部通栏默认值与窗口覆盖状态按窗口保存，不回写全局默认 | 验证: 窗口生命周期和面板实现核对通过；GUI 多窗口实测待补
 - [x] T4 增加可选本机 tmux 模式 | 覆盖: D4 | 依赖: T3 | 完成: 设置项可切换，启用前检查 tmux，本机终端进入独立 session，SSH/WSL/其他远端不注入 tmux | 验证: `tmux -V`、假 tmux 参数、zsh/bash 语法和静态 diff 检查通过
 - [x] T5 引入 agentwork 工作流基础设施 | 覆盖: D5 | 依赖: 无 | 完成: 加入 `AGENTS.md`、`.shared/` 约束/命令/脚本及多平台适配入口，保留 active Case | 验证: Case audit 和 strict-flow 检查通过
@@ -95,6 +95,7 @@
 - 提交: `194fa39f4 chore(agentwork): 引入 agentwork 工作流基础设施` | 范围: `AGENTS.md`、`.shared/` 及多平台适配入口 | 验证: agentwork strict-flow 通过
 - 提交: `9d4ece7aa chore(sync): 同步 upstream/dev 应用与编辑器改动` | 范围: 应用、backend、配置、编辑器和 LSP 同步 | 验证: 162 个路径完成边界检查并提交
 - 提交: `fbf851a80 chore(sync): 同步 upstream/dev 平台与工具链改动` | 范围: workspace、PTY、server、syntax、Vim、watch、release 和 xtask 同步 | 验证: 26 个路径完成边界检查并提交
+- 提交: `0e42ad454 ci(release): 切换 Intel macOS runner` | 范围: 个人 Release workflow 从 `macos-15-intel` 切换到 `macos-26-intel` | 验证: run `51750263123` 成功完成并发布 `personal-0.3.1030-r.6`
 
 ## 风险 / 阻塞
 - 当前环境没有 `cargo`/`rustc` 或 `fish`，Rust 编译/测试和 fish 语法检查未运行。
@@ -105,6 +106,12 @@
 - `.agentwork/bootstrap-install-state.json` 是本机 bootstrap 状态，默认不纳入项目提交；当前仅该目录保持未跟踪。
 
 ## 审查记录
+### 2026-12-25 16:38
+- 变更：`macos-15-intel` 连续两次在 15 分钟队列上限取消后，切换到 `macos-26-intel`；个人发布 run `51750263123` 成功完成。
+- 验证：GitHub Release `personal-0.3.1030-r.6` 已发布为 Latest，包含 ARM64/Intel DMG、Windows x64 安装/便携包、3 个 appcast 和 `SHA256SUMS`；目标提交为 `0e42ad454`。
+- 结论：个人发布流程已实际跑通；本次使用 `notarize=false`，macOS 为非公证签名，T6 的 GUI/SSH 和公证验证仍开放。
+- 风险/待办：保留 `.agentwork/` 本机状态不提交；后续配置 Apple 凭据后再单独验证公证发布。
+
 ### 2026-12-25 15:11
 - 变更：完成 Case、应用/编辑器同步、平台/工具链同步三批提交，回填提交锚点并清理“官方同步仍未提交”的过期描述。
 - 验证：提交后工作树无已修改路径，staged 区为空；仅保留本机 `.agentwork/` 状态目录未跟踪。
