@@ -28,6 +28,10 @@ packages before publishing. In a public fork, publishing makes them public. Wind
 remain unsigned unless a signing provider is configured.
 The official release workflow still supports both macOS architectures; this personal workflow
 keeps the smaller ARM64-only desktop package matrix while retaining all six remote helpers.
+The personal workflow defaults to `auto`: it uses the registered `winc-macos-arm64` self-hosted
+runner when that runner is online, otherwise it uses `macos-26-intel`. You can force either choice
+when dispatching the workflow. The fallback is evaluated when the run starts; if a selected
+self-hosted runner goes offline during a job, rerun the workflow after it is available.
 
 Release compilation uses GitHub Actions' `Swatinem/rust-cache` through
 `.github/actions/build-setup/action.yml`. The cache is separated by Rust target
