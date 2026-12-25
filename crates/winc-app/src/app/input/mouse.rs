@@ -161,6 +161,9 @@ impl App {
         if matches!(self.pointer.drag, Drag::ImageResize) {
             self.finish_image_resize();
         }
+        if matches!(self.pointer.drag, Drag::MarkdownTocDivider { .. }) {
+            self.remember_markdown_toc_width();
+        }
         if button == MouseButton::Left && matches!(self.pointer.drag, Drag::MarkdownText) {
             self.offer_selection_toolbar();
         }
