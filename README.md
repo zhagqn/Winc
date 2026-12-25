@@ -62,7 +62,7 @@ Measured on macOS; results vary with hardware and system load.
 | Modules | Git, the terminal, SSH remote, LSP, and plugins can each be turned off; the start page sets up appearance, theme, language, and modules on first launch |
 | Updates | Signed in-app updates on all three platforms, with the release notes shown after each update |
 
-Set **Settings › Terminal › Panel › Full-width Bottom Terminal by Default** (`terminal.fullWidth`). To override it in one window, click the horizontal arrows next to Maximize or choose **Full-width Bottom Terminal (This Window)** from the terminal context menu.
+**Settings › Terminal › Panel** sets the default position and bottom panel width. Moving the terminal between bottom and right, toggling full width, or resizing the sidebar and terminal affects only the current window. These adjustments expire when the window closes.
 
 On touchscreens, tap to press buttons and place the caret, double-tap to select a word, swipe to scroll, drag scrollbars and dividers, and hold for 500 ms to open the context menu. On Windows, the title bar and window edges also respond to touch, with the same snapping as the mouse.
 

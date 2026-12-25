@@ -158,9 +158,9 @@ impl App {
             || self.has_aux_tabs_in(Dock::Other)
     }
 
-    /// 是否把默认面板放在编辑区右边（`terminal.position` 为 `"right"`）。
+    /// 当前窗口的停靠位置，未切换时取全局默认值。
     pub(crate) fn terminal_right(&self) -> bool {
-        self.config.terminal_right == Some(true)
+        self.window.terminal_right.or(self.config.terminal_right) == Some(true)
     }
 
     /// 当前窗口的底部终端是否通栏，窗口没有单独设置时取全局默认值。
@@ -544,11 +544,9 @@ impl App {
         }
     }
 
-    /// 切换默认面板的位置（编辑区右边或下面），写回配置文件并重新排版（见
-    /// [`Self::terminal_position_changed`]）。
+    /// 只切换当前窗口的停靠位置。
     pub(in crate::app) fn toggle_terminal_position(&mut self) {
-        self.config.terminal_right = Some(!self.terminal_right());
-        self.save_config();
+        self.window.terminal_right = Some(!self.terminal_right());
         self.terminal_position_changed();
         self.keep_one_aux_tab();
         self.relayout();

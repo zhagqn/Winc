@@ -890,6 +890,7 @@ pub struct WindowState {
     pub(crate) settings_only: bool,
     /// 此窗口的底部终端布局；未切换时跟随全局设置。
     pub(in crate::app) terminal_full_width: Option<bool>,
+    pub(in crate::app) terminal_right: Option<bool>,
     /// 窗口正常显示（未最大化、全屏或最小化）时的大小和位置，关闭时记录。
     ///
     /// 最小化期间不更新；从最小化的窗口打开新窗口时按该位置错开（见 `App::cascade_from`）。
@@ -949,6 +950,7 @@ impl Default for WindowState {
             hidden: false,
             settings_only: false,
             terminal_full_width: None,
+            terminal_right: None,
             frame: None,
             frame_due: None,
             resize_due: None,

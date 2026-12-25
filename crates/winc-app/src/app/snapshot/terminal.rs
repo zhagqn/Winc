@@ -53,6 +53,61 @@ pub(super) fn add_tab(app: &mut App, process: &str, bytes: &str) -> winc_pty::Te
 pub(super) use super::click;
 
 #[test]
+fn panel_sizes_and_terminal_position_stay_in_their_window() {
+    let dir = sample_folder("window-panel-sizes");
+    let open = || {
+        let mut app = app_with(&dir.join("short.rs"), true);
+        app.frame.renderer = Some(offscreen(&app, (1440.0, 960.0), SCALE));
+        show_terminal(&mut app, "$ ");
+        app
+    };
+    let mut app = open();
+    let mut other = open();
+    let initial = (other.layout.sidebar, other.layout.terminal);
+    let resize = |app: &mut App, rect: Rect, dx: f32, dy: f32| {
+        let (x, y) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        app.on_mouse_move(x, y);
+        app.on_mouse_down(MouseButton::Left);
+        app.on_mouse_move(x + dx, y + dy);
+        app.on_mouse_up(MouseButton::Left);
+    };
+    let splitter = app.layout.splitter;
+    resize(&mut app, splitter, 50.0, 0.0);
+    let bottom = app.layout.terminal_divider;
+    resize(&mut app, bottom, 0.0, -60.0);
+    let local = (app.layout.sidebar, app.layout.terminal);
+    assert!(local.0.w > initial.0.w && local.1.h > initial.1.h);
+    app.toggle_terminal_position();
+    assert!(app.terminal_right());
+    assert!(!other.terminal_right());
+    assert_eq!(app.config.terminal_right, other.config.terminal_right);
+    let right = app.layout.terminal_divider;
+    let width = app.layout.terminal.w;
+    resize(&mut app, right, -40.0, 0.0);
+    assert!(app.layout.terminal.w > width);
+    app.toggle_terminal_position();
+    assert_eq!((app.layout.sidebar, app.layout.terminal), local);
+    let mut shared = app.state.clone();
+    shared.panel_width = Some(410.0);
+    shared.panel_sizes.terminal_height = 420.0;
+    shared.panel_sizes.terminal_width = 660.0;
+    app.state_stored(app.store.state_requests, shared.clone(), None);
+    other.state_stored(other.store.state_requests, shared, None);
+    app.relayout();
+    other.relayout();
+    assert_eq!((app.layout.sidebar, app.layout.terminal), local);
+    assert_eq!((other.layout.sidebar, other.layout.terminal), initial);
+    let mut defaults = app.config.clone();
+    defaults.terminal_right = Some(true);
+    app.apply_saved_config(defaults.clone());
+    other.apply_saved_config(defaults);
+    assert!(!app.terminal_right());
+    assert!(other.terminal_right());
+    drop((app, other));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn full_width_bottom_terminal_keeps_the_editor_and_sidebar_above_it() {
     let dir = sample_folder("full-width-terminal");
     let mut app = app_with(&dir.join("short.rs"), true);

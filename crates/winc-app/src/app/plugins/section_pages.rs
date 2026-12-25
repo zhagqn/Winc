@@ -288,24 +288,6 @@ impl App {
         self.request_redraw();
     }
 
-    /// 拖动结束：把高度记进状态文件，其他目录和窗口都用这个高度。
-    pub(in crate::app) fn remember_section_heights(&mut self) {
-        let states = self.panels.sections.states.iter_mut();
-        let dragged: Vec<_> = states
-            .filter_map(|state| {
-                let key = SessionSection {
-                    plugin: state.plugin.clone(),
-                    page: state.page.clone(),
-                };
-                Some((key, state.dragged.take()?.round()))
-            })
-            .collect();
-        if !dragged.is_empty() {
-            self.update_state(move |state| state.section_heights.extend(dragged));
-            self.relayout();
-        }
-    }
-
     /// 点击第 `index` 个收缩栏的标题行：展开或收起。
     pub(in crate::app) fn toggle_section(&mut self, index: usize) {
         let Some(section) = self.panels.sections.placed.get(index) else {

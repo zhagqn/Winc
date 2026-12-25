@@ -97,7 +97,8 @@ impl App {
         let lsp_servers = old.lsp_servers != new.lsp_servers;
         let lsp_auto_start = old.lsp_auto_start != Some(true) && new.lsp_auto_start == Some(true);
         let extension_languages = old.extension_languages != new.extension_languages;
-        let terminal_position = old.terminal_right != new.terminal_right;
+        let terminal_position = self.window.terminal_right.is_none()
+            && old.terminal_right.unwrap_or(false) != new.terminal_right.unwrap_or(false);
         let terminal_theme = old.terminal_theme != new.terminal_theme;
         if old.remote_hosts != new.remote_hosts
             || old.remote_server_dir != new.remote_server_dir

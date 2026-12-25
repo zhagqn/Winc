@@ -644,7 +644,6 @@ impl App {
             // 双击分隔条恢复默认宽度。
             Target::Splitter if self.click_count(x, y) == 2 => {
                 self.panels.sidebar.width = DEFAULT_PANEL_WIDTH;
-                self.remember_panel_width();
                 self.relayout();
                 self.request_redraw();
             }

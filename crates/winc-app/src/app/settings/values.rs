@@ -151,7 +151,7 @@ impl App {
             };
             (text.to_owned(), !custom)
         } else if setting == Setting::TerminalPosition {
-            let text = if self.terminal_right() {
+            let text = if self.config.terminal_right == Some(true) {
                 t!("settings-terminal-position-right")
             } else {
                 t!("settings-terminal-position-bottom")

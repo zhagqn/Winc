@@ -322,9 +322,19 @@ impl App {
 
     /// 设置终端面板的位置：`right` 为编辑区右侧，否则为下方。
     pub(in crate::app) fn set_terminal_position(&mut self, right: bool) {
-        if right != self.terminal_right() {
-            self.toggle_terminal_position();
+        if right == self.config.terminal_right.unwrap_or(false) {
+            return;
         }
+        let previous = self.terminal_right();
+        self.config.terminal_right = Some(right);
+        self.save_config();
+        if previous != self.terminal_right() {
+            self.terminal_position_changed();
+            self.keep_one_aux_tab();
+            self.relayout();
+            self.remember_session();
+        }
+        self.request_redraw();
     }
 
     /// 设置终端标签的位置：`right` 为右侧，否则为顶部。

@@ -1026,7 +1026,7 @@ impl App {
         let system_changed = system_recents_changed(&self.state, &state);
         let plugins_changed = self.plugins_enabled() && self.state.plugin_approvals_changed(&state);
         let changelists_changed = self.state.changelists != state.changelists;
-        self.adopt_state(state);
+        self.state = state;
         if changelists_changed {
             self.sync_changelists();
         }
