@@ -39,7 +39,7 @@ jobs:
           source-sha: ${{ github.sha }}
       - name: Restore remote server binaries
         id: remote-servers-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: target/remote-server
           key: remote-servers-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/winc-server/**', 'crates/winc-backend/**', 'crates/winc-core/**', 'crates/winc-search/**', 'crates/winc-watch/**') }}
