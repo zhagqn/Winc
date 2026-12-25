@@ -171,6 +171,21 @@ pub fn feed_url(base: &str, arch: &str) -> String {
     format!("{base}/appcast-macos-{arch}.xml")
 }
 
+/// 返回 Sparkle 使用的 macOS 构建版本。
+///
+/// Sparkle 的默认比较器只可靠支持数字分段；个人发布用的 -r.N 后缀保留给显示版本，
+/// 在 CFBundleVersion 和 sparkle:version 中改成第四个数字分段，确保旧版能发现新版。
+pub(crate) fn bundle_version(version: &str) -> String {
+    let Some((core, revision)) = version.split_once("-r.") else {
+        return version.to_owned();
+    };
+    if !revision.is_empty() && revision.bytes().all(|byte| byte.is_ascii_digit()) {
+        format!("{core}.{revision}")
+    } else {
+        version.to_owned()
+    }
+}
+
 fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

@@ -1203,6 +1203,7 @@ fn info_plist(
     arch: &str,
     has_icon_catalog: bool,
 ) -> String {
+    let bundle_version = sparkle::bundle_version(version);
     let icon_name = if has_icon_catalog {
         format!("\n\t<key>CFBundleIconName</key>\n\t<string>{ICON_NAME}</string>")
     } else {
@@ -1279,7 +1280,7 @@ fn info_plist(
 	<key>CFBundleShortVersionString</key>
 	<string>{version}</string>
 	<key>CFBundleVersion</key>
-	<string>{version}</string>
+	<string>{bundle_version}</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key>

@@ -35,3 +35,10 @@ fn channels_and_key_come_from_the_file_unless_the_environment_sets_them() {
     );
     assert_eq!(config.public_key, "abc+/=");
 }
+
+#[test]
+fn personal_revision_is_a_numeric_sparkle_build_version() {
+    assert_eq!(bundle_version("0.3.1030"), "0.3.1030");
+    assert_eq!(bundle_version("0.3.1030-r.6"), "0.3.1030.6");
+    assert_eq!(bundle_version("0.3.1030-r.beta"), "0.3.1030-r.beta");
+}
