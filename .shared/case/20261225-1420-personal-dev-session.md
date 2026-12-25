@@ -67,6 +67,21 @@
 - 范围: `.dsh/` | 主题: dsh 技能适配
 - 范围: `.opencode/` | 主题: OpenCode 命令适配
 - 范围: `.pi/` | 主题: Pi 提示词和技能适配
+- 范围: `Cargo.toml` | 主题: workspace 依赖和上游同步
+- 范围: `Cargo.lock` | 主题: workspace 锁文件同步
+- 范围: `crates/winc-app/` | 主题: 上游应用层、编辑器、Git、LSP、终端和窗口改动
+- 范围: `crates/winc-backend/` | 主题: backend 文件、远端和 WSL 同步
+- 范围: `crates/winc-editor/` | 主题: 编辑器、Git、shell 和 workspace 同步
+- 范围: `crates/winc-i18n/` | 主题: 上游界面文案同步
+- 范围: `crates/winc-lsp/` | 主题: LSP/DAP 交互同步
+- 范围: `crates/winc-pty/` | 主题: PTY 和 Windows ConPTY 同步
+- 范围: `crates/winc-server/` | 主题: server 与远端测试同步
+- 范围: `crates/winc-syntax/` | 主题: syntax 同步
+- 范围: `crates/winc-vim/` | 主题: Vim 引擎、fixture 和测试同步
+- 范围: `crates/winc-watch/` | 主题: 文件监视同步
+- 范围: `release/linux/AppRun` | 主题: Linux 发布入口同步
+- 范围: `xtask/` | 主题: 开发任务和 Vim case 同步
+- 范围: `crates/winc-app/src/app/editor/format/lsp.rs` | 主题: 未跟踪的 LSP 格式化实现，提交前单独审阅
 
 ## 产出批次（提交锚点）
 - 提交: `3ddf96eff feat(terminal): 增加可选本机 tmux 模式` | 范围: tmux 配置、终端启动和 shell 集成实现 | 验证: tmux 探针、shell 语法和静态检查通过
@@ -78,7 +93,7 @@
 - 提交: `f27ae98a8` | 范围: 发布工作流合并 | 验证: 合并无冲突
 - 提交: `027720732 Merge upstream/dev into dev for the next personal release` | 范围: 官方 upstream/dev 同步基线 | 验证: 合并历史和冲突标记核对通过
 - 提交: `194fa39f4 chore(agentwork): 引入 agentwork 工作流基础设施` | 范围: `AGENTS.md`、`.shared/` 及多平台适配入口 | 验证: agentwork strict-flow 通过
-- 提交: `未提交（工作树）` | 范围: upstream/dev 合并后尚未按主题审阅的官方变更 | 验证: 当前保留 187 个已修改/未跟踪路径，不在本轮二开提交中混入
+- 提交: `未提交（工作树）` | 范围: upstream/dev 合并后尚未按主题审阅的官方变更，以及未跟踪的 LSP 格式化实现 | 验证: 当前仍未分批提交，待按 crate/功能边界审阅；`.agentwork/bootstrap-install-state.json` 继续作为本机状态排除
 
 ## 风险 / 阻塞
 - 当前环境没有 `cargo`/`rustc` 或 `fish`，Rust 编译/测试和 fish 语法检查未运行。
@@ -89,6 +104,12 @@
 - `.agentwork/bootstrap-install-state.json` 是本机 bootstrap 状态，默认不纳入项目提交。
 
 ## 审查记录
+### 2026-12-25 15:04
+- 变更：开始新一轮 `/commit` 盘点；将当前未提交的 workspace、应用层、backend、editor、LSP、PTY、Vim、watch、release 和 xtask 改动补入当前批次工作集，并单列未跟踪的 LSP 格式化文件。
+- 验证：暂存区为空；工作树仍保留官方同步改动，未执行暂存、提交或推送。
+- 结论：Case 已同步到提交前真实边界；后续只能按明确主题拆分，不能使用 `git add .` 合并全部改动。
+- 风险/待办：先审阅各主题 diff 和最小验证，再输出分批提交计划；本机 `.agentwork/bootstrap-install-state.json` 默认不提交。
+
 ### 2026-12-25 14:55
 - 变更：按用户要求将 Case 从 tmux 单项快照扩展为本会话总快照，补录上游同步、个人 Release/自动更新、窗口级面板布局、agentwork 以及已有提交锚点。
 - 验证：核对 `git log`、发布/布局提交统计和当前工作树；保留未提交官方同步改动与本机 bootstrap 状态的排除边界。
