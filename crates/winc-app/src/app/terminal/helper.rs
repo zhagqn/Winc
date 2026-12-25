@@ -718,13 +718,16 @@ impl App {
                 let mut env = environment(base.clone(), prompt, &python, git_editor);
                 apply_agent(&mut env);
                 if self.config.terminal_tmux == Some(true) && cfg!(unix) && host.is_none() {
-                    env.push((b"WINC_TMUX".to_vec(), b"1".to_vec()));
-                    env.push((
-                        b"WINC_TMUX_SESSION".to_vec(),
-                        format!("winc-{}-{}", std::process::id(), id).into_bytes(),
-                    ));
-                    if let Some(program) = &launch.program {
-                        env.push((b"WINC_TMUX_SHELL".to_vec(), program.clone()));
+                    if let Some(tmux) = tmux_path() {
+                        env.push((b"WINC_TMUX".to_vec(), b"1".to_vec()));
+                        env.push((
+                            b"WINC_TMUX_SESSION".to_vec(),
+                            format!("winc-{}-{}", std::process::id(), id).into_bytes(),
+                        ));
+                        env.push((b"WINC_TMUX_BIN".to_vec(), os_bytes(tmux.as_os_str())));
+                        if let Some(program) = &launch.program {
+                            env.push((b"WINC_TMUX_SHELL".to_vec(), program.clone()));
+                        }
                     }
                 }
                 let spawn = ToHelper::Spawn {

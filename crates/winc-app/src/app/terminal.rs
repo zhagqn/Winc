@@ -41,6 +41,8 @@ pub(crate) mod upload;
 use helper::*;
 use winc_editor::panes::Axis;
 
+#[cfg(unix)]
+use std::path::Path;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -86,16 +88,37 @@ pub(crate) const EDITOR_MIN_WIDTH: f32 = 360.0;
 
 /// 本机是否安装了可执行的 tmux。
 pub(crate) fn tmux_installed() -> bool {
+    tmux_path().is_some()
+}
+
+/// 返回本机可执行的 tmux 的绝对路径。
+pub(crate) fn tmux_path() -> Option<PathBuf> {
     #[cfg(unix)]
     {
-        std::process::Command::new("tmux")
-            .arg("-V")
-            .status()
-            .is_ok_and(|status| status.success())
+        let mut candidates = std::env::var_os("PATH")
+            .into_iter()
+            .flat_map(|path| std::env::split_paths(&path))
+            .map(|directory| directory.join("tmux"))
+            .collect::<Vec<_>>();
+        candidates.extend([
+            Path::new("/opt/homebrew/bin/tmux").to_owned(),
+            Path::new("/usr/local/bin/tmux").to_owned(),
+            Path::new("/opt/local/bin/tmux").to_owned(),
+            Path::new("/usr/bin/tmux").to_owned(),
+        ]);
+        candidates.into_iter().find_map(|path| {
+            let status = std::process::Command::new(&path).arg("-V").status().ok()?;
+            if !status.success() {
+                return None;
+            }
+            path.canonicalize()
+                .ok()
+                .or_else(|| path.is_absolute().then_some(path))
+        })
     }
     #[cfg(not(unix))]
     {
-        false
+        None
     }
 }
 /// 面板在下面时标签栏的高度（逻辑像素）：`TAB_HEIGHT` 上下各留 5。

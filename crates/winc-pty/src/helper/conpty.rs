@@ -578,7 +578,7 @@ fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
 fn start(command: &Command<'_>, console: HPCON) -> io::Result<(OwnedHandle, OwnedHandle)> {
     let mut line = command_line(command);
     let env = environment_block(command.env);
-    let cwd = wide(&String::from_utf8_lossy(command.cwd));
+    let cwd = (!command.cwd.is_empty()).then(|| wide(&String::from_utf8_lossy(command.cwd)));
 
     // 进程的属性表：把伪终端交给新进程。先问要多大，再在这块内存上初始化。
     let mut size = 0;
@@ -628,7 +628,7 @@ fn start(command: &Command<'_>, console: HPCON) -> io::Result<(OwnedHandle, Owne
             0,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
             env.as_ptr().cast(),
-            cwd.as_ptr(),
+            cwd.as_ref().map_or(std::ptr::null(), Vec::as_ptr),
             &startup.StartupInfo,
             &mut info,
         )
@@ -718,8 +718,8 @@ fn set_limits(job: &OwnedHandle, flags: JOB_OBJECT_LIMIT) -> io::Result<()> {
 /// `COORD` 的两个字段是 `i16`，超出上限的列数、行数按上限截断。
 fn coord(size: Size) -> COORD {
     COORD {
-        X: size.cols.min(i16::MAX as u16) as i16,
-        Y: size.rows.min(i16::MAX as u16) as i16,
+        X: size.cols.max(1).min(i16::MAX as u16) as i16,
+        Y: size.rows.max(1).min(i16::MAX as u16) as i16,
     }
 }
 

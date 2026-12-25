@@ -1266,6 +1266,7 @@ fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
         b"WINC_TMUX",
         b"WINC_TMUX_SESSION",
         b"WINC_TMUX_SHELL",
+        b"WINC_TMUX_BIN",
     ];
     // 开出终端的应用的地址，终端中的 `winc --wait` 据此交给它打开。
     const OWNER: &[u8] = b"WINC_TERMINAL";

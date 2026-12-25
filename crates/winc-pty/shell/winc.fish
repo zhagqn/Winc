@@ -25,15 +25,17 @@ set -g __winc_hooked 1
 set -g __winc_tmux "$WINC_TMUX"
 set -g __winc_tmux_session "$WINC_TMUX_SESSION"
 set -g __winc_tmux_shell "$WINC_TMUX_SHELL"
+set -g __winc_tmux_bin "$WINC_TMUX_BIN"
+test -n "$__winc_tmux_bin"; or set -g __winc_tmux_bin tmux
 set -e WINC_TMUX WINC_TMUX_SESSION WINC_TMUX_SHELL
 function __winc_configure_tmux_titles
     set -q TMUX; or return
     set -q __winc_tmux_titles; and return
     set -g __winc_tmux_titles 1
-    command tmux set-option -g set-titles on 2>/dev/null
-    command tmux set-option -g set-titles-string '#{pane_current_command}' 2>/dev/null
-    command tmux set-option -w allow-rename on 2>/dev/null
-    command tmux set-option -w automatic-rename on 2>/dev/null
+    command "$__winc_tmux_bin" set-option -g set-titles on 2>/dev/null
+    command "$__winc_tmux_bin" set-option -g set-titles-string '#{pane_current_command}' 2>/dev/null
+    command "$__winc_tmux_bin" set-option -w allow-rename on 2>/dev/null
+    command "$__winc_tmux_bin" set-option -w automatic-rename on 2>/dev/null
 end
 __winc_configure_tmux_titles
 function __winc_start_tmux
@@ -43,8 +45,10 @@ function __winc_start_tmux
     test -n "$session"; or set session winc
     set -l shell "$__winc_tmux_shell"
     test -n "$shell"; or set shell "$SHELL"
-    command -q tmux; or return
-    exec tmux new-session -A -s "$session" "$shell" -l
+    set -l tmux "$__winc_tmux_bin"
+    test -n "$tmux"; or set tmux tmux
+    command -q "$tmux"; or return
+    exec "$tmux" new-session -A -s "$session" "$shell" -l
 end
 # 记录启动目录，用户配置中的 `cd` 不改变项目环境的选择。
 set -g __winc_python_root "$PWD"
@@ -189,3 +193,4 @@ function __winc_postexec --on-event fish_postexec
     printf '\e]133;D;%s;nonce=%s\a' $status "$__winc_nonce"
 end
 __winc_start_tmux
+set -e WINC_TMUX_BIN

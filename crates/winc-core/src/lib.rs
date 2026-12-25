@@ -11,7 +11,7 @@ pub mod graph;
 pub mod hash;
 pub mod text;
 
-pub use editing::edit::{Change, EditKind, History, Restored, Transaction};
+pub use editing::edit::{BracketMemo, Change, EditKind, History, Restored, Transaction};
 pub use editing::selection::Selection;
 pub use editing::{edit, movement, selection, transform};
 pub use text::indent::Indent;

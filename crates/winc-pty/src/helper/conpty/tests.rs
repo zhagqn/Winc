@@ -25,3 +25,14 @@ fn environment_blocks_are_sorted_and_double_terminated() {
     assert_eq!(block, "A=1\0b=2\0\0");
     assert_eq!(environment_block(&[]), [0, 0]);
 }
+
+#[test]
+fn zero_terminal_size_is_clamped_for_conpty() {
+    let size = coord(Size {
+        cols: 0,
+        rows: 0,
+        ..Size::default()
+    });
+    assert_eq!(size.X, 1);
+    assert_eq!(size.Y, 1);
+}

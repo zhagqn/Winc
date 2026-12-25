@@ -106,6 +106,12 @@
 - `.agentwork/bootstrap-install-state.json` 是本机 bootstrap 状态，默认不纳入项目提交；当前仅该目录保持未跟踪。
 
 ## 审查记录
+### 2026-12-25 20:19
+- 变更：修复 macOS Finder 启动时 tmux 不在 GUI PATH 导致的启动失败；通过 WINC_TMUX_BIN 传递已验证的绝对路径，并让 bash/zsh/fish 的标题设置复用该路径。修复 Windows ConPTY 零尺寸和空工作目录传入 Win32 导致 OS error 87；补充 BracketMemo 的公开导出以恢复完整应用构建。
+- 验证：远端 Windows 原生工具链 cargo check -p winc --target x86_64-pc-windows-msvc 通过；cargo test -p winc-pty --target x86_64-pc-windows-msvc 通过（18+12+2 个测试）；本机 git diff --check、bash/zsh 语法检查通过；fish 未安装，macOS GUI 和 Windows GUI/安装/SSH 尚未实测。
+- 结论：tmux 仍只注入本机终端，SSH/WSL/其他远端不改变；Windows 终端启动的两个高概率参数错误已在代码和回归测试中覆盖。
+- 风险/待办：待提交并推送后触发下一次个人 Release；发布包仍需实际验证 macOS tmux、Windows GUI/安装和 SSH 连接。
+
 ### 2026-12-25 17:43
 - 变更：修复 Sparkle 默认比较器忽略 `0.3.1030-r.N` 后缀的问题；macOS 的 `CFBundleVersion` 与 appcast `sparkle:version` 使用数字第四段，显示版本保持 `0.3.1030-r.N`。
 - 验证：Node 脚本语法和版本转换断言通过；本机无 `cargo`，Rust 测试未运行；GitHub Actions run `51758642353` 成功，Release `personal-0.3.1030-r.7` 为 Latest，ARM64 DMG/appcast 字段和签名已核对。
