@@ -22,10 +22,12 @@ from dev, with a stable upstream version. Keep this workflow and signing key acr
 Use `git fetch upstream dev` and `git merge upstream/dev` to sync, then test and push to origin.
 Only the manually dispatched personal workflow should publish Latest in this fork.
 
-The workflow publishes Apple silicon and Intel DMGs, Windows x64 setup and portable packages,
+The personal workflow publishes an Apple silicon DMG, Windows x64 setup and portable packages,
 their signed appcasts, and `SHA256SUMS`. Each package carries the six SSH helpers. Test the
 packages before publishing. In a public fork, publishing makes them public. Windows packages
 remain unsigned unless a signing provider is configured.
+The official release workflow still supports both macOS architectures; this personal workflow
+keeps the smaller ARM64-only desktop package matrix while retaining all six remote helpers.
 
 Release compilation uses GitHub Actions' `Swatinem/rust-cache` through
 `.github/actions/build-setup/action.yml`. The cache is separated by Rust target
