@@ -288,6 +288,7 @@ pub(super) fn command_label(command: MenuCommand) -> &'static str {
         MenuCommand::TerminalFind => t!("cmd-find"),
         MenuCommand::TerminalClear => t!("menu-terminal-clear"),
         MenuCommand::TerminalMaximize => t!("menu-terminal-maximize"),
+        MenuCommand::TerminalFullWidth => t!("menu-terminal-full-width"),
         MenuCommand::NewTerminal => t!("cmd-new-terminal"),
         MenuCommand::NewUntitled => t!("cmd-new-file"),
         MenuCommand::OpenFile => t!("cmd-open-file"),

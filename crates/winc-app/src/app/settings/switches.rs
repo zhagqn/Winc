@@ -131,6 +131,7 @@ impl App {
             Setting::ExplorerMenu => self.settings.integration.menu,
             Setting::FileAssociations => self.settings.integration.types,
             Setting::TerminalCursorBlinking => self.terminal_cursor_blinks(),
+            Setting::TerminalFullWidth => self.config.terminal_full_width == Some(true),
             Setting::TerminalCopyOnSelect => self.config.terminal_copy_on_select == Some(true),
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close != Some(false),
             Setting::TerminalRestoreSession => self.config.terminal_restore_session != Some(false),
@@ -371,6 +372,7 @@ impl App {
                 self.settings.integration = crate::shell_integration::read();
             }
             Setting::TerminalCursorBlinking => self.config.terminal_cursor_blinking = Some(on),
+            Setting::TerminalFullWidth => self.config.terminal_full_width = Some(on),
             Setting::TerminalCopyOnSelect => self.config.terminal_copy_on_select = Some(on),
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close = Some(on),
             Setting::TerminalRestoreSession => self.config.terminal_restore_session = Some(on),
@@ -410,7 +412,11 @@ impl App {
         }
         if matches!(
             setting,
-            Setting::Minimap | Setting::LineNumbers | Setting::StatusBar | Setting::Outline
+            Setting::Minimap
+                | Setting::LineNumbers
+                | Setting::StatusBar
+                | Setting::Outline
+                | Setting::TerminalFullWidth
         ) {
             self.relayout();
         }

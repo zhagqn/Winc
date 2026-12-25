@@ -3,6 +3,8 @@
 terminal-dock-bottom = 停靠到底部
 terminal-dock-right = 停靠到右侧
 terminal-maximize-panel = 最大化面板
+terminal-expand-width = 底部终端通栏（此窗口）
+terminal-restore-width = 恢复编辑区宽度（此窗口）
 terminal-restore-panel = 还原面板
 terminal-move-to-editor = 将终端移到编辑区
 terminal-move-to-panel = 将终端移到面板

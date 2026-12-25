@@ -945,6 +945,32 @@ pub fn shrink(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rec
     draw(frame, icon, center, extent, STROKE, color, clip);
 }
 
+/// 底部终端通栏开关：横向箭头指向两侧，通栏时改为指向中央。
+pub fn terminal_width(
+    frame: &mut Frame<'_>,
+    (cx, cy): (f32, f32),
+    wide: bool,
+    color: Color,
+    clip: Rect,
+) {
+    for side in [-1.0, 1.0] {
+        let outer = cx + side * 7.0;
+        let inner = cx + side * 1.5;
+        let (tip, tail) = if wide { (inner, outer) } else { (outer, inner) };
+        let wing = (tip + tail) / 2.0;
+        frame.stroke(
+            &[
+                Stroke::Line(tail, cy, tip, cy),
+                Stroke::Line(wing, cy - 3.0, tip, cy),
+                Stroke::Line(wing, cy + 3.0, tip, cy),
+            ],
+            STROKE,
+            color,
+            clip,
+        );
+    }
+}
+
 /// 绘制「复制」图标，约 12×12：两张错开叠放的圆角方块，前面一张完整，后面一张只露出左上角。
 pub fn copy(frame: &mut Frame<'_>, center: (f32, f32), color: Color, clip: Rect) {
     draw(frame, Icon::Copy, center, 11.5, STROKE, color, clip);

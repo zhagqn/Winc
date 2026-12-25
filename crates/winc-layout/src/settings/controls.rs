@@ -235,6 +235,7 @@ impl Setting {
             | Setting::RemoteRememberPasswords
             | Setting::RemoteGitIdentity
             | Setting::TerminalCursorBlinking
+            | Setting::TerminalFullWidth
             | Setting::TerminalCopyOnSelect
             | Setting::TerminalConfirmClose
             | Setting::TerminalRestoreSession

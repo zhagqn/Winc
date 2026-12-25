@@ -163,6 +163,21 @@ impl App {
         self.config.terminal_right == Some(true)
     }
 
+    /// 当前窗口的底部终端是否通栏，窗口没有单独设置时取全局默认值。
+    pub(crate) fn terminal_full_width(&self) -> bool {
+        self.window
+            .terminal_full_width
+            .or(self.config.terminal_full_width)
+            .unwrap_or(false)
+    }
+
+    /// 只切换此窗口的底部面板，不改变其他窗口和全局设置。
+    pub(in crate::app) fn toggle_terminal_full_width(&mut self) {
+        self.window.terminal_full_width = Some(!self.terminal_full_width());
+        self.relayout();
+        self.request_redraw();
+    }
+
     /// 指定面板的停靠位置是否在编辑区右边。
     pub(crate) fn dock_right(&self, dock: Dock) -> bool {
         self.terminal_right() ^ (dock == Dock::Other)

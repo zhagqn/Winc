@@ -359,6 +359,8 @@ pub enum Setting {
     TerminalPosition,
     /// 终端标签的位置：顶部或右侧。
     TerminalTabPosition,
+    /// 底部终端是否默认通栏。
+    TerminalFullWidth,
     /// 终端字体。
     TerminalFont,
     /// 终端字号。

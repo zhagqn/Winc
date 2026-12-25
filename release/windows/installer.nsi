@@ -596,9 +596,10 @@ Section "Winc" SEC_MAIN
   AllowSkipFiles on
   !insertmacro InstallRetrying "OpenConsole.exe"
   !insertmacro InstallRetrying "conpty.dll"
-  ; Earlier versions installed winc-watch and all six remote servers here; remove them before
-  ; installing only the matching-architecture Linux server for offline WSL support.
   Delete "$INSTDIR\winc-watch"
+!ifdef OFFLINE_SERVERS
+  File "${SOURCE}\winc-server-*"
+!else
   Delete "$INSTDIR\winc-server-Linux-x86_64"
   Delete "$INSTDIR\winc-server-Linux-aarch64"
   Delete "$INSTDIR\winc-server-Darwin-arm64"
@@ -606,6 +607,7 @@ Section "Winc" SEC_MAIN
   Delete "$INSTDIR\winc-server-Windows-x86_64"
   Delete "$INSTDIR\winc-server-Windows-aarch64"
   !insertmacro InstallRetrying "${WSL_SERVER}"
+!endif
   File "${SOURCE}\winc.ico"
   File "${SOURCE}\LICENSE"
   File "${SOURCE}\NOTICE"
@@ -715,7 +717,16 @@ Section "Uninstall"
   Delete "$INSTDIR\winc-pty.exe"
   !insertmacro DeleteRetrying "OpenConsole.exe"
   !insertmacro DeleteRetrying "conpty.dll"
+!ifdef OFFLINE_SERVERS
+  !insertmacro DeleteRetrying "winc-server-Linux-x86_64"
+  !insertmacro DeleteRetrying "winc-server-Linux-aarch64"
+  !insertmacro DeleteRetrying "winc-server-Darwin-arm64"
+  !insertmacro DeleteRetrying "winc-server-Darwin-x86_64"
+  !insertmacro DeleteRetrying "winc-server-Windows-x86_64"
+  !insertmacro DeleteRetrying "winc-server-Windows-aarch64"
+!else
   !insertmacro DeleteRetrying "${WSL_SERVER}"
+!endif
   Delete "$INSTDIR\winc-watch"
   Delete "$INSTDIR\winc.ico"
   Delete "$INSTDIR\winc-installation"

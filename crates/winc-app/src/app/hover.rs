@@ -184,6 +184,7 @@ impl Hover {
                     terminal::HeaderHit::Position
                         | terminal::HeaderHit::SearchDialog
                         | terminal::HeaderHit::Maximize
+                        | terminal::HeaderHit::FullWidth
                         | terminal::HeaderHit::Editor
                         | terminal::HeaderHit::Panel
                         | terminal::HeaderHit::Split

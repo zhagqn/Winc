@@ -148,6 +148,7 @@ menu-detect-language = Detect from File Name
 menu-search-dismiss = Remove from Results
 menu-terminal-clear = Clear Terminal
 menu-terminal-maximize = Maximize Panel
+menu-terminal-full-width = Full-width Bottom Terminal (This Window)
 menu-terminal-move-right = Move to New Group Right
 menu-terminal-move-down = Move to New Group Below
 menu-terminal-move-to-right-panel = Move to Right Panel

@@ -138,6 +138,7 @@ menu-detect-language = 按文件名识别
 menu-search-dismiss = 从结果中移除
 menu-terminal-clear = 清除终端
 menu-terminal-maximize = 最大化面板
+menu-terminal-full-width = 底部终端通栏（此窗口）
 menu-terminal-move-right = 移到右侧新分栏
 menu-terminal-move-down = 移到下方新分栏
 menu-terminal-move-to-right-panel = 移到右侧面板

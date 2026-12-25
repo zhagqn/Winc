@@ -433,7 +433,11 @@ impl SettingsPage {
                     ),
                     group(
                         t!("settings-group-panel"),
-                        vec![S::TerminalPosition, S::TerminalTabPosition],
+                        vec![
+                            S::TerminalPosition,
+                            S::TerminalFullWidth,
+                            S::TerminalTabPosition,
+                        ],
                     ),
                     group(t!("settings-group-behavior"), behavior),
                 ]
@@ -772,6 +776,7 @@ impl Setting {
                 SettingsPage::Terminal
             }
             S::TerminalSize
+            | S::TerminalFullWidth
             | S::TerminalLineHeight
             | S::TerminalFontWeight
             | S::TerminalCopyOnSelect => SettingsPage::Terminal,

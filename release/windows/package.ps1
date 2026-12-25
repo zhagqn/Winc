@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('installers', 'portable')][string]$Phase,
-    [string]$Target = 'x86_64-pc-windows-msvc'
+    [string]$Target = 'x86_64-pc-windows-msvc',
+    [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
 $targets = @{
@@ -36,7 +37,8 @@ Copy-Item "$PSScriptRoot/icons/*.ico" "$stage/icons" -Force
 $wslServer = $targetInfo.WslServer
 $wslServerPath = "$root/target/remote-server/$wslServer"
 if (-not (Test-Path $wslServerPath)) { throw "missing $wslServer" }
-Copy-Item $wslServerPath "$stage/$wslServer" -Force
+$servers = if ($Offline) { Get-ChildItem "$root/target/remote-server/winc-server-*" -File } else { Get-Item $wslServerPath }
+$servers | Copy-Item -Destination $stage -Force
 if ($Phase -eq 'portable') {
     $portable = "$bundle/portable"
     New-Item -ItemType Directory -Force $portable | Out-Null
@@ -45,7 +47,9 @@ if ($Phase -eq 'portable') {
     New-Item -ItemType Directory -Force "$stage/data" | Out-Null
     Copy-Item "$PSScriptRoot/portable-data-readme.txt" "$stage/data/README.txt" -Force
     # Enumerate the files: installer markers never enter a portable archive.
-    Compress-Archive -Path "$stage/winc.exe", "$stage/winc-pty.exe", "$stage/conpty.dll", "$stage/OpenConsole.exe", "$stage/$wslServer", "$stage/bin", "$stage/data", "$stage/LICENSE", "$stage/NOTICE", "$stage/winc.ico" -DestinationPath "$portable/$stem-portable.zip" -Force
+    $serverPaths = $servers | ForEach-Object { "$stage/$($_.Name)" }
+    $files = @("$stage/winc.exe", "$stage/winc-pty.exe", "$stage/conpty.dll", "$stage/OpenConsole.exe", "$stage/bin", "$stage/data", "$stage/LICENSE", "$stage/NOTICE", "$stage/winc.ico") + $serverPaths
+    Compress-Archive -Path $files -DestinationPath "$portable/$stem-portable.zip" -Force
     return
 }
 
@@ -54,15 +58,18 @@ New-Item -ItemType Directory -Force "$stage/nsis", "$stage/msi", "$bundle/nsis",
 [IO.File]::WriteAllText("$stage/msi/winc-installation", "msi`n")
 $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
 $wix = "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin"
-if (-not (Test-Path $makensis) -or -not (Test-Path "$wix/candle.exe")) { throw 'NSIS 3.11 and WiX 3.14.1 are required' }
+if (-not (Test-Path $makensis)) { throw 'NSIS 3.11 is required' }
 $numericVersion = (($config.msiVersion.Split('.') + @('0', '0', '0', '0'))[0..3] -join '.')
 $nsis = "$bundle/nsis/$stem-setup.exe"
 $nsisArgs = @('/V2', '/INPUTCHARSET', 'UTF8', "/DVERSION=$version", "/DVIVERSION=$numericVersion", "/DSOURCE=$stage", "/DWSL_SERVER=$wslServer", "/DOUT_FILE=$nsis")
+if ($Offline) { $nsisArgs += '/DOFFLINE_SERVERS' }
 if ($env:WINDOWS_CERTIFICATE_THUMBPRINT) { $nsisArgs += "/DSIGN_SCRIPT=$PSScriptRoot/sign.ps1" }
 & $makensis @nsisArgs "$root/release/windows/installer.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed with $LASTEXITCODE" }
 
 # WiX's license dialog consumes RTF; escape the plain-text license without a new dependency.
+if ($Offline) { return }
+if (-not (Test-Path "$wix/candle.exe")) { throw 'WiX 3.14.1 is required' }
 $license = (Get-Content "$root/LICENSE" -Raw).Replace('\', '\\').Replace('{', '\{').Replace('}', '\}').Replace("`r", '').Replace("`n", '\par ')
 [IO.File]::WriteAllText("$stage/license.rtf", "{\rtf1\ansi $license}")
 $msi = "$bundle/msi/$stem.msi"

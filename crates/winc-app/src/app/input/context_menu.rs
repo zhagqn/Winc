@@ -837,6 +837,8 @@ pub enum MenuCommand {
     TerminalClear,
     /// 终端：最大化面板（最大化时打勾）。
     TerminalMaximize,
+    /// 切换当前窗口的底部终端通栏。
+    TerminalFullWidth,
     /// 把终端面板停靠到另一边。
     TerminalDock,
     NewTerminal,

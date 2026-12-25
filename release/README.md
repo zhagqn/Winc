@@ -9,6 +9,28 @@ Raise the version on `dev` before opening the pull request into `main`: its "Rel
 fails while the version is already tagged, and a push to `main` with such a version fails instead
 of releasing it again. To retry a failed build, rerun the Release workflow on the existing tag.
 
+## Personal releases
+
+For a fork, enable Actions and push `.github/workflows/personal-release.yml` to the default
+branch. Add a repository secret named `WINC_UPDATE_PRIVATE_KEY` containing a base64-encoded
+32-byte Ed25519 seed (generate it once with `openssl rand -base64 32`) and keep it unchanged
+for every release. Run **Personal release** manually on a trusted branch. It uses the checked-out
+commit and publishes a GitHub Release whose `latest/download` URL is the in-app update channel.
+Bump `VERSION` before an upgrade so the installer can distinguish versions.
+
+The workflow publishes Apple silicon and Intel DMGs, Windows x64 setup and portable packages,
+their signed appcasts, and `SHA256SUMS`. Each package carries the six SSH helpers. Test the
+packages before publishing. In a public fork, publishing makes them public. Windows packages
+remain unsigned unless a signing provider is configured.
+
+By default macOS uses ad-hoc signatures. For notarization, protect the `personal-release`
+environment with trusted deployment branches before adding secrets. Export a Developer ID
+Application identity including its private key from Keychain Access as a password-protected
+P12. Set `APPLE_CERTIFICATE` to its base64 contents, `APPLE_CERTIFICATE_PASSWORD` to the export
+password, `APPLE_ID` to the developer account email and `APPLE_PASSWORD` to an app-specific
+password. Select **notarize** when starting the run. The existing Apple provider signs and
+notarizes the app and DMG, then staples the tickets. Never commit the P12 or passwords.
+
 ## Layout
 
 | Path | Contents |

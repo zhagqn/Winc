@@ -1277,6 +1277,26 @@ impl App {
             _ => entries,
         };
 
+        if let MenuTarget::Terminal(id, _) | MenuTarget::TerminalTab(id, _) = &target
+            && let Some(group) = self.terminal.group_of(*id)
+            && self.terminal.editor_at(group).is_none()
+            && !self.dock_right(self.terminal.group_dock(group))
+        {
+            let at = entries
+                .iter()
+                .position(|entry| {
+                    matches!(
+                        entry,
+                        MenuEntry::Item(
+                            MenuCommand::TerminalMaximize | MenuCommand::CloseTerminal,
+                            _
+                        )
+                    )
+                })
+                .unwrap_or(entries.len());
+            entries.insert(at, MenuEntry::Item(MenuCommand::TerminalFullWidth, true));
+        }
+
         let providers = self.add_open_with_menu(&target, &mut entries);
         self.add_plugin_menu(&target, &mut entries);
 

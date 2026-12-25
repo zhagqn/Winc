@@ -3,6 +3,8 @@
 terminal-dock-bottom = Dock to bottom
 terminal-dock-right = Dock to right
 terminal-maximize-panel = Maximize panel
+terminal-expand-width = Extend bottom terminal to full width (this window)
+terminal-restore-width = Restore terminal to editor width (this window)
 terminal-restore-panel = Restore panel
 terminal-move-to-editor = Move terminal to editor area
 terminal-move-to-panel = Move terminal to panel

@@ -81,8 +81,11 @@ impl App {
         // 字形才有笔画可见。
         self.layout.minimap_row_height = (MINIMAP_ROW * scale).floor().max(2.0) / scale;
 
-        self.place_git_and_plugin_panels();
-        self.place_terminal();
+        self.place_git_panel();
+        let column_bottom = self.layout.editor.bottom();
+        let wide_bottom = self.place_wide_bottom_terminal();
+        self.place_plugin_panel();
+        self.place_terminal(column_bottom, wide_bottom);
         self.place_docked_outline();
         self.place_window_controls();
         self.place_panes();
@@ -325,20 +328,24 @@ impl App {
         }
     }
 
-    /// 终端面板开着时从编辑区划出空间：先从右边切出整个一栏，再从剩下的编辑区卡片下面切出
+    /// 常规终端面板从编辑区划出空间：先从右边切出整个一栏，再从剩下的编辑区卡片下面切出
     /// 一张卡片。两张卡片之间留间距，右侧间距可左右拖动改宽度，下方间距可上下拖动改高度。
     ///
     /// 窗口放不下最小尺寸时，面板不显示。动画里面板只露出一部分，这时间距不能拖。最大化时两种
     /// 位置相同：面板铺满编辑区一栏（连同顶栏那一行），编辑区和另一侧面板不占地方，见
     /// [`Self::place_full_terminal`]。
-    fn place_terminal(&mut self) {
+    fn place_terminal(
+        &mut self,
+        column_bottom: f32,
+        wide_bottom: Option<(terminal::Dock, Rect, Rect)>,
+    ) {
         use terminal::Dock;
         let l = &self.layout;
         let column = Rect::new(
             l.top_bar.x,
             l.top_bar.y,
             l.top_bar.w,
-            l.editor.bottom() - l.top_bar.y,
+            column_bottom - l.top_bar.y,
         );
         self.layout.column = Rect::default();
         let right = if self.terminal_right() {
@@ -346,12 +353,24 @@ impl App {
         } else {
             Dock::Other
         };
+        let fullscreen = self.terminal.fullscreen_dock();
         for dock in [right, right.opposite()] {
             let (shown, on_right) = self.dock_shown(dock);
-            let full = self.terminal.fullscreen_dock();
-            let (card, divider) = if shown > 0.0 && full.is_none_or(|full| full == dock) {
+            let fill = self.terminal.dock(dock).fill();
+            let (card, divider) = if let Some((_, card, divider)) =
+                wide_bottom.filter(|(placed, ..)| *placed == dock)
+            {
                 self.layout.column = column;
-                self.place_terminal_dock(column, shown, on_right, self.terminal.dock(dock).fill())
+                if fill > 0.0 {
+                    let across = (fill * 2.0).min(1.0);
+                    let up = (fill * 2.0 - 1.0).max(0.0);
+                    (grow_terminal(card, column, across, up), Rect::default())
+                } else {
+                    (card, divider)
+                }
+            } else if shown > 0.0 && fullscreen.is_none_or(|full| full == dock) {
+                self.layout.column = column;
+                self.place_terminal_dock(column, shown, on_right, fill)
             } else {
                 (Rect::default(), Rect::default())
             };
@@ -366,6 +385,24 @@ impl App {
                 }
             }
         }
+    }
+
+    /// 通栏先于右侧面板占位。最大化时先横向让开侧栏，再向上展开。
+    fn place_wide_bottom_terminal(&mut self) -> Option<(terminal::Dock, Rect, Rect)> {
+        if !self.terminal_full_width() {
+            return None;
+        }
+        let fullscreen = self.terminal.fullscreen_dock();
+        for dock in terminal::Dock::ALL {
+            let (shown, right) = self.dock_shown(dock);
+            let fill = self.terminal.dock(dock).fill();
+            if !right && shown > 0.0 && fill < 1.0 && fullscreen.is_none_or(|full| full == dock) {
+                let sidebar_share = 1.0 - (fill * 2.0 - 1.0).max(0.0);
+                let (card, divider) = self.place_bottom_terminal(shown, Some(sidebar_share))?;
+                return Some((dock, card, divider));
+            }
+        }
+        None
     }
 
     /// 按露出比例和最大化进度划出面板的卡片与可拖动的间距。
@@ -406,39 +443,57 @@ impl App {
                 Rect::new(l.editor.right() + ISLAND_GAP, top, w, h),
                 Rect::new(l.editor.right(), top, gap, h),
             )
+        } else if let Some(placed) = self.place_bottom_terminal(shown, None) {
+            placed
         } else {
-            let room = l.editor.h - terminal::EDITOR_MIN - ISLAND_GAP;
-            if room < terminal::MIN_HEIGHT {
-                return (Rect::default(), Rect::default());
-            }
-            let h = match self.terminal.height {
-                h if h > 0.0 => h,
-                _ => terminal::DEFAULT_HEIGHT,
-            };
-            let h = h.clamp(terminal::MIN_HEIGHT, room);
-            let shrink = ((h + ISLAND_GAP) * shown).round();
-            for rect in [&mut l.editor, &mut l.gutter, &mut l.text] {
-                rect.h = (rect.h - shrink).max(0.0);
-            }
-            (
-                Rect::new(l.editor.x, l.editor.bottom() + ISLAND_GAP, l.editor.w, h),
-                Rect::new(l.editor.x, l.editor.bottom(), l.editor.w, gap),
-            )
+            return (Rect::default(), Rect::default());
         };
         // 最大化、还原途中：编辑区按平常的大小排好不动，面板在平常的位置和整栏之间伸缩，
         // 盖在编辑区上面；途中分隔条不能拖。
         if full > 0.0 {
-            let mix = |a: f32, b: f32| (a + (b - a) * full).round();
-            let card = Rect::new(
-                mix(card.x, column.x),
-                mix(card.y, column.y),
-                mix(card.w, column.w),
-                mix(card.h, column.h),
-            );
-            (card, Rect::default())
+            (grow_terminal(card, column, full, full), Rect::default())
         } else {
             (card, divider)
         }
+    }
+
+    fn place_bottom_terminal(
+        &mut self,
+        shown: f32,
+        sidebar_share: Option<f32>,
+    ) -> Option<(Rect, Rect)> {
+        let layout = &mut self.layout;
+        let room = layout.editor.h - terminal::EDITOR_MIN - ISLAND_GAP;
+        if room < terminal::MIN_HEIGHT {
+            return None;
+        }
+        let height = match self.terminal.height {
+            height if height > 0.0 => height,
+            _ => terminal::DEFAULT_HEIGHT,
+        }
+        .clamp(terminal::MIN_HEIGHT, room);
+        let shrink = ((height + ISLAND_GAP) * shown).round();
+        for rect in [&mut layout.editor, &mut layout.gutter, &mut layout.text] {
+            rect.h = (rect.h - shrink).max(0.0);
+        }
+        let (left, width) = if let Some(share) = sidebar_share {
+            let sidebar_shrink = (shrink * share).round();
+            for rect in [&mut layout.sidebar, &mut layout.tree, &mut layout.splitter] {
+                rect.h = (rect.h - sidebar_shrink).max(0.0);
+            }
+            (
+                ISLAND_MARGIN,
+                (layout.window.w - 2.0 * ISLAND_MARGIN).max(0.0),
+            )
+        } else {
+            (layout.editor.x, layout.editor.w)
+        };
+        let bottom = layout.editor.bottom();
+        let gap = if shown < 1.0 { 0.0 } else { ISLAND_GAP };
+        Some((
+            Rect::new(left, bottom + ISLAND_GAP, width, height),
+            Rect::new(left, bottom, width, gap),
+        ))
     }
 
     /// 最大化的面板：铺满编辑区一栏 `column`，编辑区、标签栏都不占地方；⌘P 面板仍在这一栏
@@ -471,6 +526,16 @@ impl App {
         l.search = Rect::default();
         card
     }
+}
+
+fn grow_terminal(card: Rect, column: Rect, across: f32, vertical: f32) -> Rect {
+    let mix = |from: f32, to: f32, share: f32| (from + (to - from) * share).round();
+    Rect::new(
+        mix(card.x, column.x, across),
+        mix(card.y, column.y, vertical),
+        mix(card.w, column.w, across),
+        mix(card.h, column.h, vertical),
+    )
 }
 
 /// 左右分栏：左边宽 `first`，`preview_left` 为真时预览在左边。

@@ -45,6 +45,9 @@ impl App {
         if command.runs_in_plugins() {
             return self.run_plugin_menu_item(menu, command);
         }
+        if command == MenuCommand::TerminalFullWidth {
+            return self.toggle_terminal_full_width();
+        }
         // 选择器里的菜单选了一项：操作开始，选择器不再需要；取消时选择器留着。
         if matches!(
             menu.target,

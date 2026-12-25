@@ -161,6 +161,8 @@ pub(crate) enum HeaderHit {
     Position,
     /// 最大化面板，或者还原（⌘⇧↩）。
     Maximize,
+    /// 在当前窗口切换底部终端通栏。
+    FullWidth,
     /// 把当前终端移到编辑器标签。
     Editor,
     /// 把编辑器终端移回面板。

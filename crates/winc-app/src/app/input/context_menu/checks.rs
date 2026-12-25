@@ -152,6 +152,9 @@ impl App {
         if command == MenuCommand::TerminalMaximize {
             return Some(self.terminal.dock(self.terminal_action_dock()).maximized);
         }
+        if command == MenuCommand::TerminalFullWidth {
+            return Some(self.terminal_full_width());
+        }
         if command == MenuCommand::MarkdownLineNumbers {
             return Some(self.markdown_line_numbers_on());
         }

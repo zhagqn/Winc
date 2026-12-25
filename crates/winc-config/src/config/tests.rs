@@ -2,6 +2,15 @@
 
 use super::*;
 
+#[test]
+fn terminal_full_width_round_trips_and_defaults_to_off() {
+    assert_eq!(Config::default().terminal_full_width, None);
+    let (config, problems) = Config::parse(r#"{"terminal":{"fullWidth":true}}"#);
+    assert!(problems.is_empty());
+    assert_eq!(config.terminal_full_width, Some(true));
+    assert_eq!(Config::parse(&config.to_json()).0, config);
+}
+
 /// `editor.autoSave` 读三个取值，也读早先版本的开关。
 #[test]
 fn auto_save_reads_its_values_and_the_old_switch() {

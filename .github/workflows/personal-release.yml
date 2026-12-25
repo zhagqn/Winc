@@ -1,0 +1,151 @@
+name: Personal release
+
+on:
+  workflow_dispatch:
+    inputs:
+      notarize:
+        description: Require Apple Developer ID signing and notarization
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  servers:
+    strategy:
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+            systems: linux darwin
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            systems: windows
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/build-setup
+        with:
+          target: ${{ matrix.target }}
+          source-sha: ${{ github.sha }}
+      - run: cargo xtask server ${{ matrix.systems }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: helpers-${{ matrix.runner }}
+          path: target/remote-server/winc-server-*
+          if-no-files-found: error
+
+  build:
+    needs: servers
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            target: aarch64-apple-darwin
+          - runner: macos-26
+            target: x86_64-apple-darwin
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    environment: personal-release
+    env:
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/build-setup
+        with:
+          target: ${{ matrix.target }}
+          source-sha: ${{ github.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: helpers-*
+          merge-multiple: true
+          path: target/remote-server
+      - name: Configure updater
+        env:
+          WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
+          WINC_UPDATE_CHANNEL_BASE: https://github.com/${{ github.repository }}/releases/latest/download
+        run: node release/common/config.mjs --output "$RUNNER_TEMP/build-config.json"
+      - name: Build release binaries
+        run: |
+          servers=(target/remote-server/winc-server-*)
+          [[ ${#servers[@]} == 6 ]]
+          chmod +x "${servers[@]}"
+          cargo build --release --locked --target "$TARGET" -p winc -p winc-pty
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo xtask icons "target/$TARGET/release/bundle/icons"
+          fi
+          mkdir dist
+      - name: Configure Developer ID
+        if: runner.os == 'macOS' && inputs.notarize
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          : "${APPLE_CERTIFICATE:?Missing Developer ID certificate}"
+          bash release/macos/configure-signing.sh
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        run: |
+          bash release/macos/package.sh app "$TARGET"
+          bash release/macos/package.sh dmg "$TARGET"
+          if [[ "${SIGNING_MODE:-adhoc}" == apple ]]; then
+            bash release/macos/package.sh sign-dmg "$TARGET"
+            xcrun stapler validate target/"$TARGET"/release/bundle/dmg/*.dmg
+          fi
+          bash release/macos/package.sh appcast "$TARGET"
+          codesign --verify --deep --strict "target/$TARGET/release/bundle/macos/winc.app"
+          hdiutil verify target/"$TARGET"/release/bundle/dmg/*.dmg
+          cp target/"$TARGET"/release/bundle/dmg/*.dmg dist/
+          cp target/"$TARGET"/release/bundle/updates/appcast-*.xml dist/
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          node --input-type=module -e "import {msiVersion, version} from './release/common/config.mjs'; console.log(JSON.stringify({version: version(), msiVersion: msiVersion(version())}))" | Set-Content "$env:RUNNER_TEMP/build-config.json"
+          $release = "target/$env:TARGET/release"
+          ./release/windows/conpty.ps1 -Destination $release -Target $env:TARGET
+          choco install nsis --version=3.11 --allow-downgrade --yes --no-progress
+          ./release/windows/package.ps1 -Phase installers -Target $env:TARGET -Offline
+          ./release/windows/package.ps1 -Phase portable -Target $env:TARGET -Offline
+          node release/common/sign-updates.mjs --platform windows-x64 --bundle $release/bundle
+          Copy-Item "$release/bundle/nsis/*-setup.exe", "$release/bundle/portable/*-portable.zip", "$release/bundle/updates/appcast-*.xml" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: dist
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat VERSION)
+          cd dist
+          packages=(*.dmg *.exe *.zip appcast-*.xml)
+          [[ ${#packages[@]} == 7 ]]
+          sha256sum "${packages[@]}" > SHA256SUMS
+          gh release create "personal-$version-$GITHUB_RUN_ID" --target "$GITHUB_SHA" \
+            --title "Winc $version · Personal $GITHUB_RUN_NUMBER" \
+            --notes "Offline SSH helpers included. Automatic updates use this GitHub Release. Windows unsigned. Apple notarization requested: ${{ inputs.notarize }}." *

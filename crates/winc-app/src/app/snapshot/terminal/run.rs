@@ -258,6 +258,7 @@ fn vertical_terminal_run_buttons_do_not_overlap_aux_tabs() {
                 HeaderHit::Split
                     | HeaderHit::Editor
                     | HeaderHit::Maximize
+                    | HeaderHit::FullWidth
                     | HeaderHit::Position
                     | HeaderHit::Hide
             )

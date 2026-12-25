@@ -799,7 +799,7 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
     let fixed = slot * f32::from(u8::from(reopen_shown || fold_shown)) + tabs;
     // 面板窄时依次省去拆分、移到编辑器标签、最大化，给标签留出 `TABS_KEPT`。
     let spare = buttons_x - TAB_GAP - left - fixed;
-    let kept = ((spare / slot).floor().max(0.0) as usize).min(3);
+    let kept = (spare / slot).floor().max(0.0) as usize;
     let mut x = buttons_x;
     let mut next = |shown: bool| {
         shown.then(|| {
@@ -808,9 +808,13 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
         })
     };
     let maximize = next(kept >= 1);
-    let editor = next(!aux && kept >= 2);
+    let width = next(
+        actions && !aux && kept >= 2 && !app.dock_right(dock) && !app.terminal.dock(dock).maximized,
+    );
+    let reserved = usize::from(width.is_some());
+    let editor = next(!aux && kept >= 2 + reserved);
     let split = match actions {
-        true => next(!aux && kept >= 3),
+        true => next(!aux && kept >= 3 + reserved),
         false => Some(hide),
     };
     let tools_x = split.map_or(x, |split| split.x);
@@ -927,6 +931,14 @@ fn draw_header(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
         if enabled {
             hits.push((editor, HeaderHit::Editor));
         }
+    }
+
+    if let Some(width) = width {
+        let hovered = app.pointer.hover == Hover::TerminalHeader(HeaderHit::FullWidth);
+        let wide = app.terminal_full_width();
+        draw_button(frame, p, width, header, hovered, wide);
+        icons::terminal_width(frame, center(width), wide, p.text_muted, header);
+        hits.push((width, HeaderHit::FullWidth));
     }
 
     // 最大化或还原面板，图标绘制的是点下去以后的样子。

@@ -52,6 +52,91 @@ pub(super) fn add_tab(app: &mut App, process: &str, bytes: &str) -> winc_pty::Te
 
 pub(super) use super::click;
 
+#[test]
+fn full_width_bottom_terminal_keeps_the_editor_and_sidebar_above_it() {
+    let dir = sample_folder("full-width-terminal");
+    let mut app = app_with(&dir.join("short.rs"), true);
+    app.frame.renderer = Some(offscreen(&app, (1024.0, 1220.0), SCALE));
+    let _term = show_terminal(&mut app, "$ ");
+    let sidebar = app.layout.sidebar;
+    let original = app.layout.terminal;
+    let columns = app.terminal_size().cols;
+    assert!(app.sidebar_open());
+    assert_eq!(original.x, app.layout.editor.x);
+
+    let mut other = app_with(&dir.join("short.rs"), true);
+    other.frame.renderer = Some(offscreen(&other, (1024.0, 1220.0), SCALE));
+    show_terminal(&mut other, "$ ");
+    let saved_config = app.config.clone();
+    let id = app.terminal.tabs[0].id;
+    let command = MenuCommand::TerminalFullWidth;
+    app.open_context_menu(MenuTarget::TerminalTab(id, false), (original.x, original.y));
+    assert_eq!(app.menu_check(command), Some(false));
+    app.run_menu_command(command);
+    assert_eq!(app.menu_check(command), Some(true));
+    assert_eq!(app.config, saved_config);
+    other.relayout();
+    assert_eq!(other.menu_check(command), Some(false));
+    assert_eq!(other.layout.terminal, original);
+    let wide = app.layout.terminal;
+    let mut defaults = saved_config;
+    defaults.terminal_full_width = Some(true);
+    other.apply_saved_config(defaults.clone());
+    assert_eq!(other.layout.terminal, wide);
+    app.apply_saved_config(defaults.clone());
+    paint(&mut app);
+    let button = app
+        .hits
+        .terminal
+        .iter()
+        .find_map(|&(rect, hit)| (hit == terminal::HeaderHit::FullWidth).then_some(rect))
+        .expect("底部终端通栏按钮");
+    click(
+        &mut app,
+        (button.x + button.w / 2.0, button.y + button.h / 2.0),
+    );
+    assert_eq!(app.menu_check(command), Some(false));
+    assert_eq!(app.layout.terminal, original);
+    assert_eq!(app.config, defaults);
+    assert_eq!(other.layout.terminal, wide);
+    drop(other);
+    app.toggle_terminal_full_width();
+    assert_eq!(wide.x, winc_theme::ISLAND_MARGIN);
+    assert_eq!(
+        wide.right(),
+        app.layout.window.right() - winc_theme::ISLAND_MARGIN
+    );
+    assert_eq!(wide.y, original.y);
+    assert_eq!(wide.bottom(), original.bottom());
+    assert!(app.terminal_size().cols > columns);
+    assert!(app.layout.tree.bottom() < wide.y);
+    assert!(app.layout.sidebar.bottom() < wide.y);
+    assert!(app.layout.splitter.bottom() < wide.y);
+    assert!(app.layout.editor.h > 0.0 && app.layout.editor.bottom() < wide.y);
+    assert_eq!(app.layout.terminal_divider.w, wide.w);
+    assert!(app.editor.active().is_some());
+
+    app.terminal.other.open = true;
+    app.relayout();
+    assert_eq!(app.layout.terminal, wide);
+    assert!(app.layout.other_terminal.w > 0.0);
+    assert!(app.layout.other_terminal.bottom() < wide.y);
+
+    app.terminal.primary.maximized = true;
+    app.relayout();
+    assert_eq!(app.layout.sidebar, sidebar);
+    assert_eq!(app.layout.terminal.x, original.x);
+    assert_eq!(app.layout.editor.w, 0.0);
+
+    app.terminal.primary.maximized = false;
+    app.terminal.primary.open = false;
+    app.relayout();
+    assert_eq!(app.layout.sidebar, sidebar);
+    assert_eq!(app.layout.terminal, Rect::default());
+    drop(app);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// 回归：远端主机的集成脚本和 shell 列表尚未准备完时恢复终端标签。
 #[cfg(unix)]
 #[test]

@@ -932,6 +932,7 @@ impl App {
                         | HeaderHit::SearchDialog
                         | HeaderHit::Position
                         | HeaderHit::Maximize
+                        | HeaderHit::FullWidth
                         | HeaderHit::Hide
                 );
                 if matches!(hit, HeaderHit::Tab(_) | HeaderHit::New)
@@ -985,6 +986,7 @@ impl App {
                         let dock = self.terminal.group_dock(self.terminal.group_at);
                         self.toggle_terminal_maximized_dock(dock);
                     }
+                    HeaderHit::FullWidth => self.toggle_terminal_full_width(),
                     HeaderHit::Split => self.split_terminal(None),
                     HeaderHit::Hide => self.collapse_terminal_dock(),
                     HeaderHit::Editor => self.move_terminal_to_editor(),

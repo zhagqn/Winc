@@ -64,6 +64,14 @@ pub(super) fn header_tip(app: &App, hit: HeaderHit) -> Option<(Rect, String)> {
                 Some(Action::MoveTerminalToPanel),
             ),
         )),
+        hit @ HeaderHit::FullWidth => {
+            let label = if app.terminal_full_width() {
+                t!("terminal-restore-width")
+            } else {
+                t!("terminal-expand-width")
+            };
+            Some((app.terminal_hovered_hit(hit)?, label.to_owned()))
+        }
         hit @ HeaderHit::Maximize => {
             let rect = app.terminal_hovered_hit(hit)?;
             let label = if app
