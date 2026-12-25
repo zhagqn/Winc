@@ -83,6 +83,21 @@ pub(crate) const DEFAULT_WIDTH: f32 = 480.0;
 pub(crate) const MIN_WIDTH: f32 = 280.0;
 /// 面板在右边时至少给编辑区留的宽度（逻辑像素，取自调参）。
 pub(crate) const EDITOR_MIN_WIDTH: f32 = 360.0;
+
+/// 本机是否安装了可执行的 tmux。
+pub(crate) fn tmux_installed() -> bool {
+    #[cfg(unix)]
+    {
+        std::process::Command::new("tmux")
+            .arg("-V")
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
 /// 面板在下面时标签栏的高度（逻辑像素）：`TAB_HEIGHT` 上下各留 5。
 const HEADER: f32 = winc_theme::TAB_HEIGHT + 10.0;
 /// 网格右边和下方的留白（逻辑像素）。

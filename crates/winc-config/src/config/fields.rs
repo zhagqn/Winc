@@ -709,6 +709,7 @@ const TERMINAL: &[Field] = &[
     cursor_style_field!(terminal_cursor_style),
     bool_field!("cursorBlinking", terminal_cursor_blinking),
     string_field!("shell", terminal_shell),
+    bool_field!("tmux", terminal_tmux),
     terminal::SHELLS,
     string_field!("startFolder", terminal_start_folder),
     bool_field!("shellIntegration", terminal_shell_integration),

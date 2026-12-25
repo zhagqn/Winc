@@ -22,6 +22,30 @@ set -e WINC_PYTHON WINC_PYTHON_ENV
 status is-interactive; or exit
 set -q __winc_hooked; and exit
 set -g __winc_hooked 1
+set -g __winc_tmux "$WINC_TMUX"
+set -g __winc_tmux_session "$WINC_TMUX_SESSION"
+set -g __winc_tmux_shell "$WINC_TMUX_SHELL"
+set -e WINC_TMUX WINC_TMUX_SESSION WINC_TMUX_SHELL
+function __winc_configure_tmux_titles
+    set -q TMUX; or return
+    set -q __winc_tmux_titles; and return
+    set -g __winc_tmux_titles 1
+    command tmux set-option -g set-titles on 2>/dev/null
+    command tmux set-option -g set-titles-string '#{pane_current_command}' 2>/dev/null
+    command tmux set-option -w allow-rename on 2>/dev/null
+    command tmux set-option -w automatic-rename on 2>/dev/null
+end
+__winc_configure_tmux_titles
+function __winc_start_tmux
+    test "$__winc_tmux" = 1; or return
+    set -q TMUX; and return
+    set -l session "$__winc_tmux_session"
+    test -n "$session"; or set session winc
+    set -l shell "$__winc_tmux_shell"
+    test -n "$shell"; or set shell "$SHELL"
+    command -q tmux; or return
+    exec tmux new-session -A -s "$session" "$shell" -l
+end
 # 记录启动目录，用户配置中的 `cd` 不改变项目环境的选择。
 set -g __winc_python_root "$PWD"
 set -g __winc_python_script (string replace -r '/fish/fish/vendor_conf.d/winc.fish$' '/python.fish' -- (status filename))
@@ -164,3 +188,4 @@ function __winc_postexec --on-event fish_postexec
     # 结束标记附带随机数：命令的输出中伪造的结束标记不会被采用。
     printf '\e]133;D;%s;nonce=%s\a' $status "$__winc_nonce"
 end
+__winc_start_tmux

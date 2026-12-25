@@ -353,6 +353,8 @@ pub enum Setting {
     CancelTheme,
     /// 新建终端时运行的 shell（`terminal.shell`）。
     TerminalShell,
+    /// 新终端是否进入 tmux（`terminal.tmux`）。
+    TerminalTmux,
     /// 没有打开目录时新终端的启动目录（`terminal.startFolder`）。
     TerminalStartFolder,
     /// 终端面板的位置：编辑区下方或右侧。

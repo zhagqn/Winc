@@ -202,6 +202,7 @@ impl Setting {
             Setting::LatexPath => Some(t!("settings-latex-path-desc")),
             Setting::LatexFocus => Some(t!("settings-latex-focus-desc")),
             Setting::TerminalShell => Some(t!("settings-terminal-shell-desc")),
+            Setting::TerminalTmux => Some(t!("settings-terminal-tmux-desc")),
             Setting::TerminalCursorStyle => Some(t!("settings-terminal-cursor-style-desc")),
             Setting::TerminalTheme => Some(t!("settings-terminal-theme-desc")),
             Setting::TerminalCursorBlinking => Some(t!("settings-terminal-cursor-blinking-desc")),

@@ -236,6 +236,7 @@ impl Setting {
             | Setting::RemoteGitIdentity
             | Setting::TerminalCursorBlinking
             | Setting::TerminalFullWidth
+            | Setting::TerminalTmux
             | Setting::TerminalCopyOnSelect
             | Setting::TerminalConfirmClose
             | Setting::TerminalRestoreSession

@@ -5,6 +5,24 @@
 [[ -n $_winc_hooked ]] && builtin return
 builtin typeset -g _winc_hooked=1 _winc_running= _winc_home=${${(%):-%x}:A:h}
 
+_winc_configure_tmux_titles() {
+  [[ -n $TMUX && -z $_winc_tmux_titles ]] || return
+  _winc_tmux_titles=1
+  command tmux set-option -g set-titles on 2>/dev/null
+  command tmux set-option -g set-titles-string '#{pane_current_command}' 2>/dev/null
+  command tmux set-option -w allow-rename on 2>/dev/null
+  command tmux set-option -w automatic-rename on 2>/dev/null
+}
+
+_winc_start_tmux() {
+  [[ $WINC_TMUX == 1 && -z $TMUX ]] || return
+  local session=${WINC_TMUX_SESSION:-winc}
+  local shell=${WINC_TMUX_SHELL:-${SHELL:-/bin/sh}}
+  builtin unset WINC_TMUX WINC_TMUX_SESSION WINC_TMUX_SHELL
+  command -v tmux >/dev/null 2>&1 || return
+  exec tmux new-session -A -s "$session" "$shell" -l
+}
+
 # 百分号转义，按字节：命令行和目录里可能有分号、控制字符、非 ASCII。结果放在 REPLY 里。
 _winc_urlencode() {
   builtin emulate -L zsh
@@ -92,6 +110,8 @@ _winc_defaults() {
 # 我们看到的是它们设好的 PS1，退出码也还是命令的。
 _winc_install() {
   builtin local ret=$?
+  _winc_start_tmux
+  _winc_configure_tmux_titles
   precmd_functions=(${precmd_functions:#_winc_install} _winc_precmd)
   _winc_defaults
   [[ $_winc_python == 0 ]] || builtin source -- "$_winc_home/../python.sh"

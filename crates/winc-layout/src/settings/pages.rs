@@ -403,7 +403,7 @@ impl SettingsPage {
                 vec![
                     group(
                         t!("settings-group-shell"),
-                        vec![S::TerminalShell, S::TerminalStartFolder],
+                        vec![S::TerminalShell, S::TerminalTmux, S::TerminalStartFolder],
                     ),
                     group(
                         t!("settings-group-terminal-integration"),
@@ -772,7 +772,11 @@ impl Setting {
             | S::LspInitializeTimeout
             | S::LspCommand(..)
             | S::AddLspLanguage => SettingsPage::LanguageServices,
-            S::TerminalShell | S::TerminalPosition | S::TerminalTabPosition | S::TerminalFont => {
+            S::TerminalShell
+            | S::TerminalTmux
+            | S::TerminalPosition
+            | S::TerminalTabPosition
+            | S::TerminalFont => {
                 SettingsPage::Terminal
             }
             S::TerminalSize

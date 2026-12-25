@@ -88,9 +88,9 @@ pub(in crate::app) fn terminal_path(root: &std::path::Path, path: PathBuf) -> Pa
     }
 }
 
-/// shell 集成脚本放在哪里（配置目录下的 `shell`）；`terminal.shellIntegration` 关了时不注入。
+/// shell 集成脚本放在哪里（配置目录下的 `shell`）；tmux 模式启用时即使关闭集成也需要注入。
 pub(super) fn integration_dir(config: &winc_config::Config) -> Option<Vec<u8>> {
-    if config.terminal_shell_integration == Some(false) {
+    if config.terminal_shell_integration == Some(false) && config.terminal_tmux != Some(true) {
         return None;
     }
     let config = winc_config::config_path()?;

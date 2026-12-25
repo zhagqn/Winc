@@ -610,7 +610,10 @@ impl App {
         } else {
             Vec::new()
         };
-        if !self.terminal.want.is_empty() && self.config.terminal_shell_integration != Some(false) {
+        if !self.terminal.want.is_empty()
+            && (self.config.terminal_shell_integration != Some(false)
+                || self.config.terminal_tmux == Some(true))
+        {
             self.prepare_terminal_scripts();
         }
         // 待建标签的目录中有尚未询问过的 Python 环境时先询问，回答之后再建。
@@ -683,12 +686,14 @@ impl App {
                     false => None,
                 };
                 let python = python.get(i).cloned().unwrap_or(TermPython::Off);
-                let integrated = match &integration {
-                    Some(_) => Integration::On {
+                let local_tmux = self.config.terminal_tmux == Some(true) && host.is_none();
+                let integrated = match (&integration, self.config.terminal_shell_integration) {
+                    (Some(_), Some(false)) if !local_tmux => Integration::Off,
+                    (Some(_), _) => Integration::On {
                         prompt,
                         python: python.clone(),
                     },
-                    None => Integration::Off,
+                    (None, _) => Integration::Off,
                 };
                 let shell = chosen.as_deref().or(shell.as_deref());
                 let group = columns.get(i).copied().unwrap_or(t.group_at);
@@ -712,6 +717,16 @@ impl App {
                 });
                 let mut env = environment(base.clone(), prompt, &python, git_editor);
                 apply_agent(&mut env);
+                if self.config.terminal_tmux == Some(true) && cfg!(unix) && host.is_none() {
+                    env.push((b"WINC_TMUX".to_vec(), b"1".to_vec()));
+                    env.push((
+                        b"WINC_TMUX_SESSION".to_vec(),
+                        format!("winc-{}-{}", std::process::id(), id).into_bytes(),
+                    ));
+                    if let Some(program) = &launch.program {
+                        env.push((b"WINC_TMUX_SHELL".to_vec(), program.clone()));
+                    }
+                }
                 let spawn = ToHelper::Spawn {
                     tab: id,
                     program: launch.program,

@@ -113,6 +113,7 @@ impl App {
             Setting::GitConfirmCommitAll => self.config.git_confirm_commit_all != Some(false),
             Setting::GitCombinedDiff => self.config.git_combined_diff == Some(true),
             Setting::TerminalModule => self.terminal_enabled(),
+            Setting::TerminalTmux => self.config.terminal_tmux == Some(true),
             Setting::RemoteModule => self.remote_enabled(),
             Setting::LspModule => self.lsp_enabled(),
             Setting::PluginsModule => self.plugins_enabled(),
@@ -144,6 +145,7 @@ impl App {
             Setting::TerminalMarkErrors => self.marks_terminal_errors(),
             Setting::TerminalShellIntegration => {
                 self.config.terminal_shell_integration != Some(false)
+                    || self.config.terminal_tmux == Some(true)
             }
             _ => false,
         }
@@ -163,6 +165,10 @@ impl App {
     }
 
     pub(super) fn settings_set_switch(&mut self, setting: Setting, on: bool) {
+        if setting == Setting::TerminalTmux && on && !crate::app::terminal::tmux_installed() {
+            self.flash(t!("settings-terminal-tmux-not-installed"));
+            return;
+        }
         if !on && matches!(setting, Setting::PluginsModule) {
             self.after_page_messages(None, None, |app| {
                 app.apply_switch(Setting::PluginsModule, false)
@@ -372,6 +378,12 @@ impl App {
                 self.settings.integration = crate::shell_integration::read();
             }
             Setting::TerminalCursorBlinking => self.config.terminal_cursor_blinking = Some(on),
+            Setting::TerminalTmux => {
+                self.config.terminal_tmux = Some(on);
+                if on {
+                    self.config.terminal_shell_integration = Some(true);
+                }
+            }
             Setting::TerminalFullWidth => self.config.terminal_full_width = Some(on),
             Setting::TerminalCopyOnSelect => self.config.terminal_copy_on_select = Some(on),
             Setting::TerminalConfirmClose => self.config.terminal_confirm_close = Some(on),
@@ -386,7 +398,12 @@ impl App {
             Setting::TerminalApplicationPriority => {
                 self.config.terminal_application_priority = Some(on)
             }
-            Setting::TerminalShellIntegration => self.config.terminal_shell_integration = Some(on),
+            Setting::TerminalShellIntegration => {
+                self.config.terminal_shell_integration = Some(on);
+                if !on {
+                    self.config.terminal_tmux = Some(false);
+                }
+            }
             Setting::TerminalMarkErrors => {
                 self.config.terminal_mark_errors = Some(on);
                 if !on {

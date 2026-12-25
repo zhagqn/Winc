@@ -1256,7 +1256,14 @@ fn environment(env: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<(Vec<u8>, Vec<u8>)> {
         b"WT_",
     ];
     // 集成脚本（以及 Windows 原生 shell 的环境加载）读取的设置。
-    const SCRIPT_VARS: &[&[u8]] = &[b"WINC_PROMPT", b"WINC_PYTHON", b"WINC_PYTHON_ENV"];
+    const SCRIPT_VARS: &[&[u8]] = &[
+        b"WINC_PROMPT",
+        b"WINC_PYTHON",
+        b"WINC_PYTHON_ENV",
+        b"WINC_TMUX",
+        b"WINC_TMUX_SESSION",
+        b"WINC_TMUX_SHELL",
+    ];
     // 开出终端的应用的地址，终端中的 `winc --wait` 据此交给它打开。
     const OWNER: &[u8] = b"WINC_TERMINAL";
     // 调试适配器为在终端中启动的 Node.js 程序指定的变量，程序据此连接适配器。

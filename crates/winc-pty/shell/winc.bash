@@ -36,6 +36,28 @@ if [[ -z $_winc_hooked ]]; then
   _winc_hooked=1
   _winc_running=
   _winc_at_prompt=
+  _winc_start_tmux() {
+    [[ $WINC_TMUX == 1 && -z $TMUX ]] || return
+    builtin local session=${WINC_TMUX_SESSION:-winc}
+    builtin local shell=${WINC_TMUX_SHELL:-${SHELL:-/bin/sh}}
+    builtin unset WINC_TMUX WINC_TMUX_SESSION WINC_TMUX_SHELL
+    command -v tmux >/dev/null 2>&1 || return
+    case ${shell##*/} in
+      bash) exec tmux new-session -A -s "$session" "$shell" --rcfile "${BASH_SOURCE[0]}" -i ;;
+      zsh) export ZDOTDIR="${BASH_SOURCE[0]%/*}/../zsh"; exec tmux new-session -A -s "$session" "$shell" -l ;;
+      fish) export XDG_DATA_DIRS="${BASH_SOURCE[0]%/*}/../fish:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"; exec tmux new-session -A -s "$session" "$shell" -l ;;
+      *) exec tmux new-session -A -s "$session" "$shell" -l ;;
+    esac
+  }
+  _winc_configure_tmux_titles() {
+    [[ -n $TMUX && -z $_winc_tmux_titles ]] || return
+    _winc_tmux_titles=1
+    command tmux set-option -g set-titles on 2>/dev/null
+    command tmux set-option -g set-titles-string '#{pane_current_command}' 2>/dev/null
+    command tmux set-option -w allow-rename on 2>/dev/null
+    command tmux set-option -w automatic-rename on 2>/dev/null
+  }
+  _winc_configure_tmux_titles
   _winc_histnum=$(HISTTIMEFORMAT= builtin history 1)
   [[ $_winc_histnum =~ ^[[:space:]]*([0-9]+) ]] && _winc_histnum=${BASH_REMATCH[1]}
 
@@ -187,5 +209,6 @@ if [[ -z $_winc_hooked ]]; then
   if [[ -z $(builtin trap -p DEBUG) ]]; then
     builtin trap '_winc_preexec "$_"' DEBUG
   fi
+  _winc_start_tmux
 fi
 builtin unset _winc_remote_open
