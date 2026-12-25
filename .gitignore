@@ -7,3 +7,7 @@ docs/
 .devin/
 .claude/
 .codex/
+
+# >>> AGENTWORK bootstrap: tmp artifacts >>>
+.tmp/
+# <<< AGENTWORK bootstrap: tmp artifacts <<<
