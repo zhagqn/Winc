@@ -16,7 +16,7 @@ on:
         default: winc-macos-arm64
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: personal-release
@@ -24,6 +24,8 @@ concurrency:
 
 jobs:
   servers:
+    permissions:
+      contents: read
     if: github.ref == 'refs/heads/dev'
     timeout-minutes: 30
     strategy:
@@ -62,6 +64,8 @@ jobs:
           if-no-files-found: error
 
   build:
+    permissions:
+      contents: read
     needs: servers
     timeout-minutes: 90
     strategy:
