@@ -97,7 +97,7 @@ pub(crate) fn tmux_path() -> Option<PathBuf> {
     {
         let mut candidates = std::env::var_os("PATH")
             .into_iter()
-            .flat_map(|path| std::env::split_paths(&path))
+            .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
             .map(|directory| directory.join("tmux"))
             .collect::<Vec<_>>();
         candidates.extend([
