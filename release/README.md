@@ -37,6 +37,11 @@ repository secret or manual cache setup is required. The cache contains Cargo re
 dependencies, and build artifacts only; signing credentials, installers, and release bundles are
 never cached.
 
+The `servers` job also caches the generated `winc-server-*` helper binaries separately. Its key
+includes the release toolchain, lockfile, and the helper's source crates. When those inputs are
+unchanged, the job restores the four macOS/Linux or two Windows helpers and skips
+`cargo xtask server`; changing helper code safely causes a rebuild.
+
 By default macOS uses ad-hoc signatures. For notarization, protect the `personal-release`
 environment with trusted deployment branches before adding secrets. Export a Developer ID
 Application identity including its private key from Keychain Access as a password-protected

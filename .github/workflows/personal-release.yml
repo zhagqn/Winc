@@ -34,8 +34,16 @@ jobs:
         with:
           target: ${{ matrix.target }}
           source-sha: ${{ github.sha }}
+      - name: Restore remote server binaries
+        id: remote-servers-cache
+        uses: actions/cache@v4
+        with:
+          path: target/remote-server
+          key: remote-servers-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock', 'crates/winc-server/**', 'crates/winc-backend/**', 'crates/winc-core/**', 'crates/winc-search/**', 'crates/winc-watch/**') }}
       - run: node release/common/personal-version.mjs
-      - run: cargo xtask server ${{ matrix.systems }}
+      - name: Build remote server binaries
+        if: steps.remote-servers-cache.outputs.cache-hit != 'true'
+        run: cargo xtask server ${{ matrix.systems }}
       - uses: actions/upload-artifact@v7
         with:
           name: helpers-${{ matrix.runner }}
