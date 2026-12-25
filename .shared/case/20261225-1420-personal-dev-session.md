@@ -4,7 +4,7 @@
 > 简述: 记录本会话中 Winc 的 upstream 同步、窗口级布局二开、个人发布流程、agentwork 接入和可选本机 tmux 模式。
 
 ## 任务列表（按优先级）
-- [x] T1 同步 `upstream/dev` 并保留本地二开 | 覆盖: D1 | 依赖: 无 | 完成: 已合并上游基线，未提交的官方同步改动继续保留在工作树 | 验证: 合并历史、冲突标记和关键本地实现核对通过
+- [x] T1 同步 `upstream/dev` 并保留本地二开 | 覆盖: D1 | 依赖: 无 | 完成: 已合并上游基线，并将官方同步改动按应用/编辑器与平台/工具链两批提交 | 验证: 合并历史、冲突标记和关键本地实现核对通过
 - [x] T2 完成个人 Release 与自动更新工作流 | 覆盖: D2 | 依赖: T1 | 完成: 记录个人版本号、GitHub Release workflow、安装包签名/公证入口和更新 feed 规则 | 验证: release 文档、脚本和已有安装包校验通过；GitHub Actions 尚未实际跑通
 - [x] T3 保持窗口级布局和终端设置独立 | 覆盖: D3 | 依赖: T1 | 完成: 面板尺寸、终端 dock 位置、底部通栏默认值与窗口覆盖状态按窗口保存，不回写全局默认 | 验证: 窗口生命周期和面板实现核对通过；GUI 多窗口实测待补
 - [x] T4 增加可选本机 tmux 模式 | 覆盖: D4 | 依赖: T3 | 完成: 设置项可切换，启用前检查 tmux，本机终端进入独立 session，SSH/WSL/其他远端不注入 tmux | 验证: `tmux -V`、假 tmux 参数、zsh/bash 语法和静态 diff 检查通过
@@ -40,7 +40,7 @@
 - `crates/winc-pty/shell/`、`crates/winc-pty/src/helper.rs`：tmux shell 启动、session 参数和环境传递。
 - `AGENTS.md`、`.shared/`、`.cursor/`、`.dsh/`、`.opencode/`、`.pi/`：agentwork 规范和适配入口。
 ### 执行批次 / 优先级
-- 当前会话已完成上游同步、发布与布局二开、agentwork 接入和 tmux 模式；下一批次补跨平台构建、发布实跑与 GUI/SSH 实测。
+- 当前会话已完成上游同步、发布与布局二开、agentwork 接入和 tmux 模式并完成分批提交；下一批次补跨平台构建、发布实跑与 GUI/SSH 实测。
 ### 执行策略（可选）
 - standard
 ### 验证策略
@@ -93,17 +93,24 @@
 - 提交: `f27ae98a8` | 范围: 发布工作流合并 | 验证: 合并无冲突
 - 提交: `027720732 Merge upstream/dev into dev for the next personal release` | 范围: 官方 upstream/dev 同步基线 | 验证: 合并历史和冲突标记核对通过
 - 提交: `194fa39f4 chore(agentwork): 引入 agentwork 工作流基础设施` | 范围: `AGENTS.md`、`.shared/` 及多平台适配入口 | 验证: agentwork strict-flow 通过
-- 提交: `未提交（工作树）` | 范围: upstream/dev 合并后尚未按主题审阅的官方变更，以及未跟踪的 LSP 格式化实现 | 验证: 当前仍未分批提交，待按 crate/功能边界审阅；`.agentwork/bootstrap-install-state.json` 继续作为本机状态排除
+- 提交: `9d4ece7aa chore(sync): 同步 upstream/dev 应用与编辑器改动` | 范围: 应用、backend、配置、编辑器和 LSP 同步 | 验证: 162 个路径完成边界检查并提交
+- 提交: `fbf851a80 chore(sync): 同步 upstream/dev 平台与工具链改动` | 范围: workspace、PTY、server、syntax、Vim、watch、release 和 xtask 同步 | 验证: 26 个路径完成边界检查并提交
 
 ## 风险 / 阻塞
 - 当前环境没有 `cargo`/`rustc` 或 `fish`，Rust 编译/测试和 fish 语法检查未运行。
 - GitHub Actions 尚未实际跑通；Mac 本机没有 Developer ID Application 证书和公证凭据，Windows GUI、安装流程、SSH 连接和 Windows ARM64 远端程序尚未实测/构建。
 - tmux session 目前按终端独立创建，但本轮不做 Winc 重启恢复或关闭清理。
 - SSH 远端明确保持非 tmux；本轮未做 SSH GUI 连接实测。
-- upstream/dev 同步带来大范围未提交工作树变更，后续必须按官方同步、平台、编辑器、LSP、Git 等主题单独审阅和提交。
-- `.agentwork/bootstrap-install-state.json` 是本机 bootstrap 状态，默认不纳入项目提交。
+- 官方同步改动已按应用/编辑器与平台/工具链拆分提交；后续如继续跟进 upstream/dev，仍需沿用相同边界。
+- `.agentwork/bootstrap-install-state.json` 是本机 bootstrap 状态，默认不纳入项目提交；当前仅该目录保持未跟踪。
 
 ## 审查记录
+### 2026-12-25 15:11
+- 变更：完成 Case、应用/编辑器同步、平台/工具链同步三批提交，回填提交锚点并清理“官方同步仍未提交”的过期描述。
+- 验证：提交后工作树无已修改路径，staged 区为空；仅保留本机 `.agentwork/` 状态目录未跟踪。
+- 结论：本会话代码和 Case 文档已按计划提交；T6 的构建、Actions、公证和 GUI/SSH 实测仍保持开放。
+- 风险/待办：不要提交本机 bootstrap 状态；后续补齐跨平台验证后再关闭 T6。
+
 ### 2026-12-25 15:04
 - 变更：开始新一轮 `/commit` 盘点；将当前未提交的 workspace、应用层、backend、editor、LSP、PTY、Vim、watch、release 和 xtask 改动补入当前批次工作集，并单列未跟踪的 LSP 格式化文件。
 - 验证：暂存区为空；工作树仍保留官方同步改动，未执行暂存、提交或推送。
