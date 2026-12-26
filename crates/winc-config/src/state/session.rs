@@ -9,7 +9,7 @@ use super::file_pages::{page_tabs_json, read_page_tabs};
 use super::places::read_views;
 use super::repositories::read_repositories;
 use super::sections::{read_sections, sections_json};
-use super::terminal::{read_terminal_groups, read_terminal_splits};
+use super::terminal::read_terminal_groups;
 use super::{
     Json, Session, Tab, TerminalSession, panes_json, read_panes, repositories_json,
     terminal_groups_json, window_frame, window_json,
@@ -19,7 +19,7 @@ use super::{
 pub(super) fn session_json(session: &Session) -> Json {
     let path = |p: &PathBuf| Json::String(p.to_string_lossy().into_owned());
     let tab = |tab: &Tab| match tab {
-        Tab::File(file) => crate::files::tab_path_json(file),
+        Tab::File(file) => path(file),
         Tab::Untitled(name) => Json::object(vec![("untitled", Json::String(name.clone()))]),
     };
     let mut items = vec![("files", Json::Array(session.tabs.iter().map(tab).collect()))];
@@ -99,15 +99,6 @@ pub(super) fn session_json(session: &Session) -> Json {
         if let Some(groups) = terminal_groups_json(&t.groups) {
             fields.push(("groups", groups));
         }
-        if !t.splits.is_empty() {
-            let splits = t.splits.iter().map(|layout| {
-                layout
-                    .as_ref()
-                    .and_then(|layout| layout.json(0))
-                    .unwrap_or(Json::Null)
-            });
-            fields.push(("splits", Json::Array(splits.collect())));
-        }
         items.push(("terminal", Json::object(fields)));
     }
     if let Some(run) = &session.run {
@@ -170,12 +161,6 @@ pub(super) fn session_json(session: &Session) -> Json {
     }
     if let Some(frame) = &session.window {
         items.push(("window", window_json(frame)));
-    }
-    if let Some(sizes) = session.panel_sizes.json() {
-        items.push(("panelSizes", sizes));
-    }
-    if let Some(right) = session.terminal_right {
-        items.push(("terminalRight", Json::Bool(right)));
     }
     if let Some(panes) = &session.panes {
         items.push(("panes", panes_json(panes)));
@@ -298,14 +283,12 @@ pub(super) fn read_session(
             outputs.map(str::to_owned).collect()
         });
         let groups = read_terminal_groups(t, tabs.len());
-        let splits = read_terminal_splits(t, &groups, tabs.len());
         (!tabs.is_empty()).then(|| TerminalSession {
             active: number("active").map_or(0, |n| (n as usize).min(tabs.len() - 1)),
             tabs,
             names: names.unwrap_or_default(),
             shells: shells.unwrap_or_default(),
             tmux_sessions: tmux_sessions.unwrap_or_default(),
-            splits,
             outputs: outputs.unwrap_or_default(),
             open: t.get("open").and_then(Json::as_bool).unwrap_or(false),
             maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
@@ -380,8 +363,6 @@ pub(super) fn read_session(
         sections: read_sections(s.get("sections")),
         open_editors: (s.get("openEditors").and_then(Json::as_bool)).unwrap_or(false),
         window: (s.get("window").and_then(Json::as_object)).and_then(window_frame),
-        panel_sizes: super::PanelSizes::read(s),
-        terminal_right: s.get("terminalRight").and_then(Json::as_bool),
         panes: s.get("panes").and_then(read_panes),
         repositories: read_repositories(s),
         aux: read_aux(s),
@@ -395,11 +376,11 @@ pub(super) fn read_session(
     })
 }
 
-/// 读出现场中的一个标签，已保存的文件记录路径，未保存过的新文件写成
+/// 读出现场中的一个标签：已保存的文件写成路径字符串，未保存过的新文件写成
 /// `{"untitled": 备份文件名}`。
 fn read_tab(value: &Json) -> Option<Tab> {
-    if let Some(path) = crate::files::read_tab_path(value) {
-        return Some(Tab::File(path));
+    if let Some(path) = value.as_str() {
+        return (!path.is_empty()).then(|| Tab::File(PathBuf::from(path)));
     }
     let name = value.as_object()?.get("untitled")?.as_str()?;
     (!name.is_empty()).then(|| Tab::Untitled(name.to_owned()))
