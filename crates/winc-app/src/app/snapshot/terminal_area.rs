@@ -26,6 +26,7 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
     (app, dir, file)
 }
 
+#[cfg(unix)]
 #[test]
 fn closing_a_tmux_editor_tab_stops_only_its_own_session() {
     use winc_pty::protocol::ToHelper;
