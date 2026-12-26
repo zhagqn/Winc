@@ -3,6 +3,97 @@
 use super::*;
 
 #[test]
+fn control_pattern_escapes_percent_and_reserves_the_temporary_suffix() {
+    assert_eq!(
+        control_pattern(Path::new("/home/a%b/.ssh/winc")).as_deref(),
+        Some("/home/a%%b/.ssh/winc/%C")
+    );
+    let longest = "a".repeat(SOCKET_PATH_MAX - CONTROL_NAME - 2);
+    assert!(control_pattern(Path::new(&longest)).is_some());
+    assert!(control_pattern(Path::new(&format!("{longest}b"))).is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn control_directory_is_private_and_never_follows_a_symlink() {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+    let parent = std::env::temp_dir().join(format!("winc-ssh-{}", std::process::id()));
+    let dir = parent.join("winc");
+    let user = crate::local::effective_uid();
+    let other = user.wrapping_add(1);
+    assert!(ensure_control_dir(&dir, user).is_none());
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&parent)
+        .unwrap();
+    assert!(ensure_control_dir(&dir, other).is_none());
+    assert!(!dir.exists());
+    assert!(ensure_control_dir(&dir, user).is_some());
+    assert_eq!(dir.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    assert!(ensure_control_dir(&dir, other).is_none());
+    assert!(ensure_control_dir(&dir, user).is_some());
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(ensure_control_dir(&dir, user).is_none());
+    std::fs::remove_dir(&dir).unwrap();
+    symlink(&parent, &dir).unwrap();
+    assert!(ensure_control_dir(&dir, user).is_none());
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::remove_dir(&parent).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn ssh_creates_the_control_directory_only_when_sharing() {
+    use std::os::unix::fs::DirBuilderExt;
+
+    if std::env::var_os("WINC_TEST_SSH_HOME").is_none() {
+        let home = std::env::temp_dir().join(format!("winc-ssh-home-{}", std::process::id()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&home)
+            .unwrap();
+        let result = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(thread::current().name().unwrap())
+            .current_dir(&home)
+            .env("WINC_TEST_SSH_HOME", "1")
+            .env("HOME", ".")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        std::fs::remove_dir(home.join(".ssh/winc")).unwrap();
+        std::fs::remove_dir(home.join(".ssh")).unwrap();
+        std::fs::remove_dir(home).unwrap();
+        return;
+    }
+
+    assert_eq!(std::env::var("HOME").unwrap(), ".");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(".ssh")
+        .unwrap();
+    let target = Target::new("alice@devbox").unwrap();
+    let plain = ssh_command(&target, "server", Ssh::default());
+    assert!(
+        !plain
+            .get_args()
+            .any(|arg| arg.to_string_lossy().starts_with("ControlPath="))
+    );
+    assert!(shared(&target).is_none());
+    assert!(!Path::new(".ssh/winc").exists());
+
+    let options = Ssh {
+        share: true,
+        ..Ssh::default()
+    };
+    let master = ssh_command(&target, "server", options);
+    let expected = "ControlPath=./.ssh/winc/%C";
+    assert!(master.get_args().any(|arg| arg == expected));
+    assert_eq!(shared(&target).unwrap()[3], expected);
+}
+
+#[test]
 fn the_ssh_command_passes_the_program_as_one_quoted_word() {
     let target = Target::new("alice@devbox").unwrap();
     let command = ssh_command(

@@ -24,6 +24,13 @@ pub use environment::environment;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
+#[allow(unsafe_code)]
+pub(crate) fn effective_uid() -> libc::uid_t {
+    // SAFETY: `geteuid` 没有参数，不访问内存，总是成功。
+    unsafe { libc::geteuid() }
+}
+
 /// 错误 `error` 是否表示 Windows 上文件正被其他程序打开，而对方不允许同时访问
 /// （`ERROR_SHARING_VIOLATION`）。其他平台上总是为否。
 pub(crate) fn is_sharing_violation(error: &std::io::Error) -> bool {

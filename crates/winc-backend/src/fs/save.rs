@@ -521,13 +521,9 @@ fn overwrite_from(tmp: &Path, path: &Path, keep: &mut bool) -> io::Result<Metada
 /// 改名替换是否会改变已有文件 `metadata` 的身份：有多个硬链接（改名只替换一个名字，其他名字
 /// 仍指向旧内容），或属主不是当前用户（改名后属主变为当前用户）。
 #[cfg(unix)]
-// 本函数只有对 `libc::geteuid` 的一次调用需要 `unsafe`，因此只在此处放开 `unsafe_code`。
-#[allow(unsafe_code)]
 fn rename_changes_identity(_path: &Path, metadata: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: `geteuid` 没有参数，不访问内存，总是成功。
-    let user = unsafe { libc::geteuid() };
-    metadata.nlink() > 1 || metadata.uid() != user
+    metadata.nlink() > 1 || metadata.uid() != crate::local::effective_uid()
 }
 
 /// 改名替换是否会改变已有文件 `path` 的身份：有多个硬链接，或访问控制列表不是全部从目录继承的

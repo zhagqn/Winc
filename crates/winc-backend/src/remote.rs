@@ -1261,27 +1261,50 @@ pub fn env(target: &Target) -> Vec<(String, String)> {
 /// 104 字节，Linux 为 108）。
 const SOCKET_PATH_MAX: usize = 104;
 
-/// 控制套接字文件名的长度（字节）：前缀 `winc-`、`%C` 展开成的 40 个十六进制字符，以及
+/// 控制套接字文件名的长度（字节）：`%C` 展开成的 40 个十六进制字符，以及
 /// `ssh` 创建套接字时临时加上的 17 个字符的后缀。
-const CONTROL_NAME: usize = 5 + 40 + 17;
+const CONTROL_NAME: usize = 40 + 17;
 
 /// 已经以可复用的方式建立过连接的目标（见 [`Ssh::share`]）。
 static SHARED: Mutex<Vec<Target>> = Mutex::new(Vec::new());
 
-/// 返回供复用的连接使用的控制套接字（`ControlPath` 的值）：用户的 `~/.ssh` 目录中，按目标
+/// 返回供复用的连接使用的控制套接字（`ControlPath` 的值）：用户的 `~/.ssh/winc` 目录中，按目标
 /// 区分（`%C` 是 `ssh` 对本机名、主机、端口和用户算出的摘要）。
 ///
-/// `~/.ssh` 只有用户本人可以进入，套接字由 `ssh` 以只有本人可以访问的权限创建。不支持连接
-/// 复用的系统、目录不存在或路径放不进套接字地址时返回 `None`，这时不复用。
+/// 不支持连接复用、私有目录不可用或路径放不进套接字地址时返回 `None`，这时不复用。
 fn control_path() -> Option<String> {
     if !cfg!(unix) {
         return None;
     }
-    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".ssh");
+    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".ssh/winc");
+    let path = control_pattern(&dir)?;
+    #[cfg(unix)]
+    ensure_control_dir(&dir, crate::local::effective_uid())?;
+    Some(path)
+}
+
+fn control_pattern(dir: &Path) -> Option<String> {
     let text = dir.to_str()?;
     let fits = text.len() + 1 + CONTROL_NAME < SOCKET_PATH_MAX;
     // `%` 在 `ControlPath` 中引出替换，目录本身的 `%` 写成 `%%`。
-    (fits && dir.is_dir()).then(|| format!("{}/winc-%C", text.replace('%', "%%")))
+    fits.then(|| format!("{}/%C", text.replace('%', "%%")))
+}
+
+#[cfg(unix)]
+fn ensure_control_dir(dir: &Path, user: libc::uid_t) -> Option<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+
+    let parent = dir.parent()?.metadata().ok()?;
+    if parent.uid() != user || parent.mode() & 0o022 != 0 {
+        return None;
+    }
+    if let Err(error) = std::fs::DirBuilder::new().mode(0o700).create(dir)
+        && error.kind() != io::ErrorKind::AlreadyExists
+    {
+        return None;
+    }
+    let meta = dir.symlink_metadata().ok()?;
+    (meta.is_dir() && meta.uid() == user && meta.mode() & 0o777 == 0o700).then_some(())
 }
 
 /// 登录 `target` 的另一条 `ssh`（终端）复用已建立的连接所需的选项；该目标没有以可复用的
@@ -1290,8 +1313,14 @@ fn control_path() -> Option<String> {
 /// `ControlMaster=no` 使它只使用已有的连接，自己不成为被复用的一方；已有的连接不在了，或
 /// 服务器不允许再开会话时，`ssh` 自行改为单独登录。
 pub fn shared(target: &Target) -> Option<[String; 4]> {
-    let known = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = control_path().filter(|_| known.contains(target))?;
+    if !SHARED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(target)
+    {
+        return None;
+    }
+    let path = control_path()?;
     Some([
         "-o".to_owned(),
         "ControlMaster=no".to_owned(),
@@ -1313,7 +1342,7 @@ pub struct Ssh {
     /// 不限制登录，等待用户输入口令的时间不计入。同样只应在用户没有设置时使用。
     pub connect_timeout: bool,
     /// 让这条连接可以被复用（`ControlMaster=auto`）：此后登录同一目标的 `ssh`（终端）经它
-    /// 开会话，不再握手和认证。控制套接字在用户的 `~/.ssh` 目录中；连接结束时复用随之结束
+    /// 开会话，不再握手和认证。控制套接字在用户的 `~/.ssh/winc` 目录中；连接结束时复用随之结束
     /// （`ControlPersist=no`），不留下后台的 `ssh`。同样只应在用户没有设置时使用。
     pub share: bool,
 }
@@ -1475,7 +1504,9 @@ fn ssh_options(target: &Target, options: Ssh) -> Command {
     if options.connect_timeout {
         command.args(["-o", CONNECT_TIMEOUT]);
     }
-    if let Some(path) = control_path().filter(|_| options.share) {
+    if options.share
+        && let Some(path) = control_path()
+    {
         command.args(["-o", "ControlMaster=auto", "-o", "ControlPersist=no", "-o"]);
         command.arg(format!("ControlPath={path}"));
         let mut known = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
