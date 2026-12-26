@@ -842,6 +842,9 @@ impl App {
             UserEvent::DebugDraftApproved(draft) => self.add_debug_draft(*draft),
             UserEvent::DebugDraftAdded(added) => self.debug_draft_added(&added),
             UserEvent::TerminalClose(id, whole) => self.confirmed_terminal_close(id, whole),
+            UserEvent::TmuxChecked(target, instances, busy) => {
+                self.tmux_close_checked(target, &instances, busy);
+            }
             UserEvent::TerminalRestart(id) => self.confirmed_terminal_restart(id),
             UserEvent::PythonEnvironment(venv, load) => {
                 self.answered_python_environment(venv, load)

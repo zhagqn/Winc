@@ -516,6 +516,7 @@ pub enum UserEvent {
     Terminal,
     /// 确认框中确认关闭参数所指的终端（其中仍有程序在运行）：为真时关掉它所在的整个标签。
     TerminalClose(u16, bool),
+    TmuxChecked(terminal::TmuxClose, Vec<u64>, Option<String>),
     /// 确认框中确认重新启动参数所指的终端标签（伪终端已断开，其中的程序可能仍在运行）。
     TerminalRestart(u16),
     /// 提示框中回答了是否为终端加载第一个参数所指的 Python 环境。

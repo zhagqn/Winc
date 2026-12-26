@@ -438,27 +438,39 @@ impl App {
         self.terminal.release_idle_client();
     }
 
+    pub(in crate::app) fn stop_editor_tmux(&mut self, group: usize) {
+        for tab in self
+            .terminal
+            .group_tabs(group)
+            .iter()
+            .flat_map(TermTab::panes)
+        {
+            self.terminal.stop_tmux(tab);
+            self.window.session_due |= tab.tmux_session.is_some();
+        }
+    }
+
     /// 关闭指定编辑器终端标签前确认其中正在运行的程序，不影响其他终端。
     pub(in crate::app) fn confirm_editor_terminal_tabs(
         &mut self,
         documents: &[DocumentId],
     ) -> bool {
-        if self.window.handle.is_none() || self.config.terminal_confirm_close == Some(false) {
+        if self.window.handle.is_none()
+            || self.config.terminal_confirm_close == Some(false)
+            || !self
+                .terminal
+                .groups
+                .iter()
+                .any(|group| group.editor.is_some_and(|id| documents.contains(&id)))
+        {
             return false;
         }
-        let busy = self.terminal.groups.iter().enumerate().any(|(at, group)| {
-            group.editor.is_some_and(|id| documents.contains(&id))
-                && self
-                    .terminal
-                    .group_tabs(at)
-                    .iter()
-                    .flat_map(TermTab::panes)
-                    .any(|tab| tab.busy().is_some())
-        });
-        busy && self.confirm_terminal_quit(CloseRequest::Tabs(
-            self.editor.panes.focused,
-            documents.to_vec(),
-        ))
+        let pane = self.editor.panes.focused;
+        let target = TmuxClose::Editor(pane, documents.to_vec());
+        let panes = target.panes(self);
+        !panes.is_empty()
+            && (self.check_tmux_close(target, &panes)
+                || self.confirm_terminal_quit(CloseRequest::Tabs(pane, documents.to_vec())))
     }
 
     /// 面板终端拖入编辑器的目标，与文件标签使用相同的边缘拆分和标签插入位置。

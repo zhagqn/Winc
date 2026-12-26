@@ -324,6 +324,13 @@ impl App {
 
     /// 关闭后台窗格的标签时保留其他窗格的副本。
     fn remove_requested(&mut self, pane: PaneId, ids: &[DocumentId]) {
+        for &id in ids {
+            if let Some(group) = self.editor_terminal_group(id)
+                && !Self::tab_survives(&self.editor, pane, id)
+            {
+                self.stop_editor_tmux(group);
+            }
+        }
         if pane == self.editor.panes.focused {
             self.remove_tabs(ids);
             return;

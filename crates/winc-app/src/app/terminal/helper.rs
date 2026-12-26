@@ -382,7 +382,7 @@ impl App {
         if split || t.editor_document().is_some() {
             t.split_into = Some((old, None));
         }
-        // 先建新的再关旧的：关掉最后一个标签时辅助进程跟着退出（见 `close_terminal_tab_now`），
+        // 先建新的再关旧的：关掉最后一个标签时辅助进程跟着退出（见 `close_terminal_now`），
         // 只有这一个标签时不必为了重开换一个辅助进程。
         self.new_terminal_tab_with(cwd, shell, tmux_session);
         self.close_terminal_now(old);
@@ -772,6 +772,7 @@ impl App {
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
                 self.window.session_due |= tmux_session.is_some();
+                tab.tmux_bin = tmux_session.as_ref().and_then(|_| tmux.as_ref().cloned());
                 tab.tmux_session = tmux_session;
                 tab.typed = typed;
                 tab.output = output;

@@ -128,7 +128,9 @@ fn tmux_tabs_are_unique_across_windows_and_reuse_saved_sessions() {
 }
 
 #[test]
-fn tmux_session_survives_last_tab_close_and_project_reopen() {
+fn explicit_tmux_tab_close_forgets_both_nonlast_and_last_sessions() {
+    use winc_pty::protocol::ToHelper;
+
     if !terminal::tmux_installed() {
         return;
     }
@@ -138,35 +140,66 @@ fn tmux_session_survives_last_tab_close_and_project_reopen() {
     app.config.terminal_enabled = Some(true);
     app.config.terminal_tmux = Some(true);
     app.config.terminal_shell = Some("/bin/zsh".into());
-    app.attach_idle_helper();
+    let log = app.attach_recording_helper(&dir);
     app.click_terminal_button();
-    let tab = app.terminal.tab().unwrap();
-    let original = tab.tmux_session.clone().unwrap();
-    let id = tab.id;
+    app.new_terminal_tab_in(Vec::new());
+    let first = app.terminal.tabs[0].id;
+    let last = app.terminal.tabs[1].id;
+    let original = app.terminal.tabs[1].tmux_session.clone().unwrap();
     assert!(app.window.session_due);
     app.record_session(false);
-    app.confirmed_terminal_close(id, true);
+    app.close_terminal_tab(0);
+    assert!(app.terminal.primary.open);
+    assert_eq!(app.terminal.tab().unwrap().id, last);
+    let sent = app.sent_to_helper(&log);
+    assert!(sent.contains(&ToHelper::Stop { tab: first }));
+    assert!(!sent.contains(&ToHelper::Stop { tab: last }));
+    assert_eq!(
+        app.terminal_session_with_tabs(&[]).unwrap().tmux_sessions,
+        std::slice::from_ref(&original)
+    );
+    app.close_terminal_tab(0);
     assert!(!app.terminal.primary.open);
+    assert!(!app.terminal_connected());
+    let last_messages: Vec<_> = app
+        .sent_to_helper(&log)
+        .into_iter()
+        .filter(|message| matches!(message, ToHelper::Stop { tab } | ToHelper::Close { tab } if *tab == last))
+        .collect();
+    assert_eq!(
+        last_messages,
+        [ToHelper::Stop { tab: last }, ToHelper::Close { tab: last }]
+    );
+    assert!(app.terminal.want.is_empty());
+    assert!(app.terminal_session_with_tabs(&[]).is_none());
     app.prepare_exit();
     let state = State::load_from(&dir.join("state.json"));
-    let saved = state.last_session().unwrap().terminal.as_ref().unwrap();
-    assert!(!saved.open);
-    assert_eq!(saved.tmux_sessions, std::slice::from_ref(&original));
+    assert!(state.last_session().unwrap().terminal.is_none());
     let mut reopened = app_with(&dir.join("short.rs"), false);
     reopened.config = app.config.clone();
     reopened.state = state;
-    reopened.attach_idle_helper();
+    let log = reopened.attach_recording_helper(&dir);
     reopened.restore_terminal_for_window();
     reopened.click_terminal_button();
     assert_eq!(reopened.terminal.tabs.len(), 1);
-    assert_eq!(
-        reopened.terminal.tab().unwrap().tmux_session.as_ref(),
-        Some(&original)
-    );
+    let fresh = reopened
+        .terminal
+        .tab()
+        .unwrap()
+        .tmux_session
+        .clone()
+        .unwrap();
+    assert_ne!(fresh, original);
     reopened.restart_terminal_tab();
+    assert!(
+        !reopened
+            .sent_to_helper(&log)
+            .iter()
+            .any(|message| matches!(message, ToHelper::Stop { .. }))
+    );
     assert_eq!(
         reopened.terminal.tab().unwrap().tmux_session.as_ref(),
-        Some(&original)
+        Some(&fresh)
     );
     reopened.terminal_message(FromHelper::Exited {
         tab: reopened.terminal.tab().unwrap().id,

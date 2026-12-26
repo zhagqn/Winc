@@ -236,8 +236,7 @@ impl App {
         let Some(pane) = tab.split_order().get(at).copied() else {
             return;
         };
-        let busy = pane.busy().map(str::to_owned);
-        self.confirm_terminal_close(pane.id, busy, false);
+        self.request_terminal_close(pane.id, false);
     }
 
     /// 点在当前标签里不在前台的终端上时那个终端的位置；按在分隔线上是调整大小，不换。

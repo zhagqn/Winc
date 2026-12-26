@@ -333,14 +333,57 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
     wait_title(&mut second, "restored");
     second.input("echo restored-$marker\r");
     second.client.until_text("restored-alive");
-    let mut replacement = start();
     second.client.send(ToHelper::Close { tab: 1 });
     drop(second.client.stdin.take());
     wait(&mut second.client);
+    let stop = |shell: &mut Shell| {
+        shell.client.send(ToHelper::Stop { tab: 1 });
+        shell.client.send(ToHelper::Close { tab: 1 });
+        drop(shell.client.stdin.take());
+        wait(&mut shell.client);
+    };
+    let mut reattached = start();
+    reattached.input("echo reattached-$marker\r");
+    reattached.client.until_text("reattached-alive");
+    let mut replacement = start();
+    stop(&mut reattached);
     replacement.input("echo replacement-$marker\r");
     replacement.client.until_text("replacement-alive");
-    replacement.input("exit\r");
-    assert_eq!(replacement.client.until_exit(), 0);
+    run_tmux(&["new-session", "-d", "-s", "winc-test-other"]);
+    stop(&mut replacement);
+    assert_eq!(
+        run_tmux(&["list-sessions", "-F", "#{session_name}"]),
+        b"winc-test-other\n"
+    );
+    let mut older = start();
+    let mut newer = start();
+    stop(&mut newer);
+    older.input("echo still-$((20 + 22))\r");
+    older.client.until_text("still-42");
+    stop(&mut older);
+    assert_eq!(
+        run_tmux(&["list-sessions", "-F", "#{session_name}"]),
+        b"winc-test-other\n"
+    );
+    let mut managed = start();
+    let attach = temp.0.join("attach");
+    let command = winc_pty::scripts::single_quoted(wrapper.to_str().unwrap());
+    write_script(
+        &attach,
+        &format!("#!/bin/sh\nexec {command} attach-session -t =winc-test\n"),
+    );
+    let mut external = Shell::start(
+        attach.to_str().unwrap(),
+        false,
+        env(&temp.home(), &[]),
+        &temp.0.join("shell"),
+    );
+    external.client.until_text("winc-ready");
+    stop(&mut managed);
+    external.input("echo external-$((20 + 22))\r");
+    external.client.until_text("external-42");
+    external.input("exit\r");
+    assert_eq!(external.client.until_exit(), 0);
 }
 
 #[test]

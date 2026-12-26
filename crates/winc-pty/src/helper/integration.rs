@@ -37,6 +37,59 @@ const WSL_ENV: &[u8] =
 /// 环境变量表，每项是（键，值）。
 type Env = Vec<(Vec<u8>, Vec<u8>)>;
 
+#[cfg(unix)]
+pub(super) struct Tmux {
+    bin: std::path::PathBuf,
+    session: String,
+}
+
+#[cfg(unix)]
+impl Tmux {
+    pub(super) fn from_env(env: &[(Vec<u8>, Vec<u8>)]) -> Option<Self> {
+        if super::lookup(env, b"WINC_TMUX") != Some(b"1") {
+            return None;
+        }
+        let session = std::str::from_utf8(super::lookup(env, b"WINC_TMUX_SESSION")?).ok()?;
+        let suffix = session.strip_prefix("winc-")?;
+        if suffix.is_empty()
+            || !suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return None;
+        }
+        let bin = Path::new(std::ffi::OsStr::from_bytes(super::lookup(
+            env,
+            b"WINC_TMUX_BIN",
+        )?));
+        bin.is_absolute().then(|| Self {
+            bin: bin.to_owned(),
+            session: session.to_owned(),
+        })
+    }
+
+    pub(super) fn stop(&self, pid: super::pty::Pid) -> io::Result<std::process::Child> {
+        use std::process::{Command, Stdio};
+        let target = format!("={}", self.session);
+        let owned = "#{==:#{@winc-session},#{session_name}}";
+        let alone = "#{==:#{session_attached},1}";
+        let client = format!("#{{==:#{{client_pid}},{pid}}}");
+        let safe = format!("#{{&&:{owned},#{{&&:{alone},{client}}}}}");
+        Command::new(&self.bin)
+            .args([
+                "if-shell",
+                "-F",
+                "-t",
+                &format!("{target}:"),
+                &safe,
+                &format!("kill-session -t {target}"),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+    }
+}
+
 /// 按 shell 的名字（`program` 的最后一段）准备注入：写好脚本，改 `env`、`args`、`login`。
 ///
 /// 返回脚本报告命令行时附带的随机数，没有注入时返回 `None`。只给不带参数的 shell 注入；带了

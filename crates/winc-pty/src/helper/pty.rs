@@ -29,6 +29,7 @@ pub struct Pty {
     master: OwnedFd,
     /// 子进程（shell）的进程号；该子进程也是会话和进程组的首进程。
     pid: libc::pid_t,
+    pub(super) tmux: Option<super::integration::Tmux>,
 }
 
 /// 要启动的程序及其参数、工作目录、环境和伪终端尺寸。
@@ -224,7 +225,11 @@ impl Pty {
             return Err(io::Error::from_raw_os_error(i32::from_ne_bytes(errno)));
         }
         set_flags(master.as_raw_fd(), false, true)?;
-        Ok(Pty { master, pid })
+        Ok(Pty {
+            master,
+            pid,
+            tmux: super::integration::Tmux::from_env(command.env),
+        })
     }
 
     /// 读程序的输出。

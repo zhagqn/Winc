@@ -24,9 +24,14 @@ impl App {
     /// 返回记下的文件，交给 [`App::sent_to_helper`] 读。测试直接放进来的标签（`show_terminal`）
     /// 不占编号，这里补上，之后新建的标签不和它们重号。
     pub(crate) fn attach_recording_helper(&mut self, dir: &Path) -> PathBuf {
-        let log = dir.join("sent.bin");
-        let script = dir.join("record.sh");
-        let body = format!("#!/bin/sh\nexec cat > '{}'\n", log.display());
+        static NEXT: AtomicU16 = AtomicU16::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let log = dir.join(format!("sent-{number}.bin"));
+        let script = dir.join(format!("record-{number}.sh"));
+        let body = format!(
+            "#!/bin/sh\ncat > '{0}' && touch '{0}.done'\n",
+            log.display()
+        );
         winc_backend::testing::write_script(&script, &body);
         let client = Client::start(&script, || {});
         self.terminal.client = Some(client.expect("启动记录消息的脚本"));
@@ -46,16 +51,20 @@ impl App {
         let mark = ToHelper::Clear {
             tab: MARKS.fetch_sub(1, Ordering::Relaxed),
         };
-        self.terminal.client.as_ref().unwrap().send(&mark);
+        if let Some(client) = &self.terminal.client {
+            client.send(&mark);
+        }
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
+            let finished =
+                self.terminal.client.is_none() && log.with_extension("bin.done").exists();
             let mut decoder = Decoder::default();
             decoder.push(&std::fs::read(log).unwrap_or_default());
             let mut sent = Vec::new();
             while let Ok(Some(message)) = decoder.next_message::<ToHelper>() {
                 sent.push(message);
             }
-            if sent.last() == Some(&mark) {
+            if finished || sent.last() == Some(&mark) {
                 sent.retain(|m| !is_mark(m));
                 return sent;
             }
