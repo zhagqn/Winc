@@ -701,7 +701,9 @@ impl App {
             return None;
         }
         let tabs = self.session_tabs(false, check);
-        (!tabs.tabs.is_empty()).then(|| Session {
+        let terminal = self.standalone_tmux_session(&tabs.slots);
+        (!tabs.tabs.is_empty() || terminal.is_some()).then(|| Session {
+            terminal,
             tabs: tabs.tabs,
             active: tabs.active,
             languages: tabs.languages,

@@ -296,6 +296,7 @@ impl App {
                 parent_bounds: None,
                 fullscreen: false,
                 terminal: false,
+                standalone_terminal: None,
                 #[cfg(all(unix, not(target_os = "macos")))]
                 activation: None,
                 #[cfg(all(unix, not(target_os = "macos")))]

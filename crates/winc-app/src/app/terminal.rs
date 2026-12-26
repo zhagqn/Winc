@@ -878,11 +878,16 @@ impl App {
 
     /// 在 `cwd` 新建一个终端标签（空的是打开的目录）。
     pub(super) fn new_terminal_tab_in(&mut self, cwd: Vec<u8>) {
-        self.new_terminal_tab_with(cwd, None);
+        self.new_terminal_tab_with(cwd, None, None);
     }
 
     /// 在 `cwd` 用 `shell` 新建一个终端标签（`None` 是默认 shell）。
-    pub(super) fn new_terminal_tab_with(&mut self, cwd: Vec<u8>, shell: Option<String>) {
+    fn new_terminal_tab_with(
+        &mut self,
+        cwd: Vec<u8>,
+        shell: Option<String>,
+        tmux_session: Option<String>,
+    ) {
         // 辅助进程退出了：先恢复原有标签，否则新标签会被当作已退出的标签显示。
         if self.terminal.crashed {
             self.restart_terminal_tab();
@@ -909,7 +914,7 @@ impl App {
         t.want_shells.resize(t.want.len(), None);
         t.want_shells.push(shell);
         t.want_tmux_sessions.resize(t.want.len(), None);
-        t.want_tmux_sessions.push(None);
+        t.want_tmux_sessions.push(tmux_session);
         t.want_into.resize(t.want.len(), None);
         t.want_into.push(t.split_into.take());
         t.want_editor.resize(t.want.len(), None);
@@ -1025,7 +1030,26 @@ impl App {
             self.animate_terminal_close(index);
         }
         let t = &mut self.terminal;
-        let saved = t.by_id(id).is_some_and(|tab| tab.output.is_some());
+        let only = t.tab_count() == 1 && t.tabs[index].pane_count() == 1 && t.want.is_empty();
+        let Some(tab) = t.by_id(id) else { return };
+        let saved = tab.output.is_some();
+        self.window.session_due |= tab.tmux_session.is_some();
+        let detached = tab
+            .tmux_session
+            .take()
+            .filter(|_| {
+                only && tab.ended.is_none()
+                    && self.config.terminal_tmux == Some(true)
+                    && self.config.terminal_restore_session != Some(false)
+            })
+            .map(|session| {
+                (
+                    std::mem::take(&mut tab.cwd),
+                    std::mem::take(&mut tab.name),
+                    tab.shell.take(),
+                    session,
+                )
+            });
         let Some((index, gone)) = t.remove_terminal(id) else {
             return;
         };
@@ -1065,6 +1089,13 @@ impl App {
         }
         if last && self.focus.in_terminal() {
             self.set_focus(Focus::Editor);
+        }
+        if last && let Some((cwd, name, shell, session)) = detached {
+            let terminal = &mut self.terminal;
+            terminal.want.push(cwd);
+            terminal.want_names.push(name);
+            terminal.want_shells.push(shell);
+            terminal.want_tmux_sessions.push(Some(session));
         }
         self.terminal_activated();
         self.relayout();

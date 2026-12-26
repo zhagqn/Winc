@@ -240,18 +240,24 @@ impl Shell {
 
 #[test]
 fn tmux_survives_helper_exit_and_reconnects_to_the_same_shell() {
-    let (Some(tmux), Some(bash)) = (find("tmux"), find("bash")) else {
-        return;
-    };
-    let temp = Temp::new("tmux");
+    let Some(tmux) = find("tmux") else { return };
+    for name in ["bash", "zsh"] {
+        if let Some(shell) = find(name) {
+            check_tmux_reconnect(&tmux, &shell, name);
+        }
+    }
+}
+
+fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
+    let temp = Temp::new(&format!("tmux-{name}"));
     let wrapper = temp.0.join("tmux");
-    let binary = winc_pty::scripts::single_quoted(&tmux);
+    let binary = winc_pty::scripts::single_quoted(tmux);
     write_script(
         &wrapper,
         &format!("#!/bin/sh\nexec {binary} -f /dev/null -S \"$0.sock\" \"$@\"\n"),
     );
     temp.write(
-        "home/.bashrc",
+        &format!("home/.{name}rc"),
         "if [[ -n $TMUX ]]; then echo winc-ready; fi\n",
     );
     let start = || {
@@ -261,27 +267,36 @@ fn tmux_survives_helper_exit_and_reconnects_to_the_same_shell() {
                 ("WINC_TMUX", "1"),
                 ("WINC_TMUX_BIN", wrapper.to_str().unwrap()),
                 ("WINC_TMUX_SESSION", "winc-test"),
-                ("WINC_TMUX_SHELL", &bash),
+                ("WINC_TMUX_SHELL", program),
             ],
         );
-        let mut shell = Shell::start(&bash, false, vars, &temp.0.join("shell"));
+        let mut shell = Shell::start(program, true, vars, &temp.0.join("shell"));
         shell.client.until_text("winc-ready");
         shell
     };
     let mut first = start();
     first.input("marker=alive; echo saved-$marker\r");
     first.client.until_text("saved-alive");
+    let wait = |client: &mut Client| {
+        let deadline = std::time::Instant::now() + common::WAIT;
+        while client.child.try_wait().unwrap().is_none() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
     drop(first.client.stdin.take());
-    let deadline = std::time::Instant::now() + common::WAIT;
-    while first.client.child.try_wait().unwrap().is_none() {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait(&mut first.client);
     let mut second = start();
     second.input("echo restored-$marker\r");
     second.client.until_text("restored-alive");
-    second.input("exit\r");
-    assert_eq!(second.client.until_exit(), 0);
+    let mut replacement = start();
+    second.client.send(ToHelper::Close { tab: 1 });
+    drop(second.client.stdin.take());
+    wait(&mut second.client);
+    replacement.input("echo replacement-$marker\r");
+    replacement.client.until_text("replacement-alive");
+    replacement.input("exit\r");
+    assert_eq!(replacement.client.until_exit(), 0);
 }
 
 #[test]

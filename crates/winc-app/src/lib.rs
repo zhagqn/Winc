@@ -465,6 +465,13 @@ pub fn run() {
     app.editor.diff_collapse = app.config.diff_collapse_unchanged != Some(false);
     app.editor.diff_indent_heuristic = app.config.diff_indent_heuristic != Some(false);
     app.state = state;
+    if restored_standalone && app.config.terminal_tmux == Some(true) {
+        app.opening.standalone_terminal = app
+            .state
+            .standalone
+            .as_ref()
+            .and_then(|s| s.terminal.clone());
+    }
     app.load_changelists_from_state();
     app.vim_restore_history();
     if restored_folder {
@@ -834,6 +841,13 @@ pub(crate) fn standalone_at_launch<'a>(
     opened: &Opened,
 ) -> Option<&'a Session> {
     let standalone = state.standalone.as_ref()?;
+    if standalone.tabs.is_empty()
+        && (config.terminal_enabled != Some(true)
+            || config.terminal_tmux != Some(true)
+            || config.terminal_restore_session == Some(false))
+    {
+        return None;
+    }
     let opens_files = args.targets.is_empty() || !editor.documents.is_empty();
     if config.restore_folder == Some(false)
         || args.one_off()

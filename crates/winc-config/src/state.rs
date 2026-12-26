@@ -617,7 +617,13 @@ impl State {
         state.standalone = root
             .get("standalone")
             .and_then(|value| read_session(value, PathBuf::new(), &mut earlier))
-            .filter(|session| !session.tabs.is_empty());
+            .filter(|session| {
+                !session.tabs.is_empty()
+                    || session.terminal.as_ref().is_some_and(|t| {
+                        t.tabs.len() == t.tmux_sessions.len()
+                            && t.tmux_sessions.iter().all(|name| !name.is_empty())
+                    })
+            });
         let sessions = root.get("sessions").and_then(Json::as_array);
         for s in (sessions.unwrap_or_default().iter())
             .filter_map(|value| folder_session(value, &mut earlier))

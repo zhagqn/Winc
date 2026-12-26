@@ -375,6 +375,7 @@ impl App {
         }
         let (cwd, name, old, shell) =
             (tab.cwd.clone(), tab.name.clone(), tab.id, tab.shell.clone());
+        let tmux_session = tab.tmux_session.clone();
         // 拆分过的标签里新终端排在旧终端旁边，不另起一个标签。
         let layout = tab.split.as_ref().map(|split| split.layout.clone());
         let split = layout.is_some();
@@ -383,7 +384,7 @@ impl App {
         }
         // 先建新的再关旧的：关掉最后一个标签时辅助进程跟着退出（见 `close_terminal_tab_now`），
         // 只有这一个标签时不必为了重开换一个辅助进程。
-        self.new_terminal_tab_with(cwd, shell);
+        self.new_terminal_tab_with(cwd, shell, tmux_session);
         self.close_terminal_now(old);
         let t = &mut self.terminal;
         // 新标签排在最后，挪回原来的位置，名字不变（辅助进程还没准备好、标签还没建出来时名字
@@ -770,6 +771,7 @@ impl App {
                 tab.slack = slack;
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
+                self.window.session_due |= tmux_session.is_some();
                 tab.tmux_session = tmux_session;
                 tab.typed = typed;
                 tab.output = output;

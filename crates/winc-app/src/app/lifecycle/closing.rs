@@ -1081,7 +1081,13 @@ impl App {
         self.vim_persist();
         self.remember_window();
         self.stage_closed_workspace();
+        if self.session_path().is_none() && self.config.restore_folder != Some(false) {
+            self.opening.standalone_terminal = self.standalone_tmux_session(&[]);
+        }
         self.close_all_terminal_tabs();
+        if self.config.terminal_tmux == Some(true) {
+            self.set_terminal_open(false);
+        }
         self.remove_all_tabs();
         self.close_sidebar_pages();
         self.discard_debugging();

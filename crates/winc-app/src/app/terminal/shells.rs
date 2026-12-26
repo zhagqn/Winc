@@ -454,7 +454,7 @@ impl App {
     pub(in crate::app) fn new_terminal_with_shell(&mut self, index: usize) {
         if let Some(shell) = self.terminal_menu_shells().into_iter().nth(index) {
             let cwd = self.foreign_terminal_cwd().map(<[u8]>::to_vec);
-            self.new_terminal_tab_with(cwd.unwrap_or_default(), Some(shell.command));
+            self.new_terminal_tab_with(cwd.unwrap_or_default(), Some(shell.command), None);
         }
     }
 }
