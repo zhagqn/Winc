@@ -54,6 +54,16 @@ pub fn inject(
     }
     let name = program.rsplit(|&b| b == b'/').next().unwrap_or(program);
     let path = Path::new(std::ffi::OsStr::from_bytes(dir));
+    if super::lookup(env, b"WINC_TMUX") == Some(b"1") {
+        let launcher = [("tmux.sh", include_str!("../../shell/tmux.sh"))];
+        if let Err(error) = write_scripts(path, &launcher) {
+            eprintln!(
+                "winc-pty: 无法写入 tmux 启动脚本（{}）：{error}",
+                path.display()
+            );
+            return None;
+        }
+    }
     prepare(name, path, dir, args, login, env)
 }
 

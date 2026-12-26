@@ -249,6 +249,14 @@ fn tmux_survives_helper_exit_and_reconnects_to_the_same_shell() {
 }
 
 fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
+    struct Server<'a>(&'a Path);
+    impl Drop for Server<'_> {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new(self.0)
+                .arg("kill-server")
+                .output();
+        }
+    }
     let temp = Temp::new(&format!("tmux-{name}"));
     let wrapper = temp.0.join("tmux");
     let binary = winc_pty::scripts::single_quoted(tmux);
@@ -274,7 +282,21 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
         shell.client.until_text("winc-ready");
         shell
     };
+    let _server = Server(&wrapper);
+    let wait_title = |shell: &mut Shell, expected: &str| {
+        shell.client.until(|_, message| {
+            matches!(message,
+                FromHelper::Event { event: Event::Title(value), .. } if value == expected
+            )
+        });
+    };
     let mut first = start();
+    first.input("sleep 30\r");
+    wait_title(&mut first, "sleep");
+    first.input("\u{3}");
+    wait_title(&mut first, name);
+    first.input("printf '\\033]2;working\\007'\r");
+    wait_title(&mut first, "working");
     first.input("marker=alive; echo saved-$marker\r");
     first.client.until_text("saved-alive");
     let wait = |client: &mut Client| {
@@ -286,7 +308,21 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
     };
     drop(first.client.stdin.take());
     wait(&mut first.client);
+    let option = std::process::Command::new(&wrapper)
+        .args(["show-options", "-gv", "set-titles"])
+        .output()
+        .unwrap();
+    assert_eq!(option.stdout, b"off\n");
+    assert!(
+        std::process::Command::new(&wrapper)
+            .args(["set-option", "-t", "=winc-test:", "set-titles", "off"])
+            .status()
+            .unwrap()
+            .success()
+    );
     let mut second = start();
+    second.input("printf '\\033]2;restored\\007'\r");
+    wait_title(&mut second, "restored");
     second.input("echo restored-$marker\r");
     second.client.until_text("restored-alive");
     let mut replacement = start();

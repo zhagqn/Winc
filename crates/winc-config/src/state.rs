@@ -358,6 +358,10 @@ pub struct Session {
     pub open_editors: bool,
     /// 开着这个目录的窗口关闭时的大小和位置；没有记录时用 [`State::window`]。
     pub window: Option<WindowFrame>,
+    /// 当前现场的面板尺寸，未记录的尺寸沿用旧版状态文件中的默认值。
+    pub panel_sizes: PanelSizes,
+    /// 此窗口手动切换的终端位置；未切换时跟随全局配置。
+    pub terminal_right: Option<bool>,
     /// 编辑区拆分成的窗格；没有拆分时为 `None`。
     pub panes: Option<SessionPanes>,
     /// 用户对仓库列表的改动：手动添加、从列表中移除的仓库。

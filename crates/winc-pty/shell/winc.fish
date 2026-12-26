@@ -28,16 +28,6 @@ set -g __winc_tmux_shell "$WINC_TMUX_SHELL"
 set -g __winc_tmux_bin "$WINC_TMUX_BIN"
 test -n "$__winc_tmux_bin"; or set -g __winc_tmux_bin tmux
 set -e WINC_TMUX WINC_TMUX_SESSION WINC_TMUX_SHELL
-function __winc_configure_tmux_titles
-    set -q TMUX; or return
-    set -q __winc_tmux_titles; and return
-    set -g __winc_tmux_titles 1
-    command "$__winc_tmux_bin" set-option -g set-titles on 2>/dev/null
-    command "$__winc_tmux_bin" set-option -g set-titles-string '#{pane_current_command}' 2>/dev/null
-    command "$__winc_tmux_bin" set-option -w allow-rename on 2>/dev/null
-    command "$__winc_tmux_bin" set-option -w automatic-rename on 2>/dev/null
-end
-__winc_configure_tmux_titles
 function __winc_start_tmux
     test "$__winc_tmux" = 1; or return
     set -q TMUX; and return
@@ -48,7 +38,8 @@ function __winc_start_tmux
     set -l tmux "$__winc_tmux_bin"
     test -n "$tmux"; or set tmux tmux
     command -q "$tmux"; or return
-    exec "$tmux" new-session -A -s "$session" "$shell" -l
+    set -l launcher (string replace -r '/fish/fish/vendor_conf.d/winc.fish$' '/tmux.sh' -- (status filename))
+    exec /bin/sh "$launcher" "$tmux" "$session" "$shell" -l
 end
 # 记录启动目录，用户配置中的 `cd` 不改变项目环境的选择。
 set -g __winc_python_root "$PWD"

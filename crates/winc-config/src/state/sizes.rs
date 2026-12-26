@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::json::Json;
 
-/// 用户拖动调整过的各处大小（逻辑像素），0 表示默认值。所有窗口和目录共用，下次启动沿用。
+/// 用户拖动调整过的各处大小（逻辑像素），0 表示默认值。目录现场的终端尺寸优先于旧版共享值。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PanelSizes {
     /// 文件树下方的大纲展开时的高度。

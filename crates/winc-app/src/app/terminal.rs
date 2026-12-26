@@ -365,11 +365,15 @@ impl TerminalPanel {
             && self.run_queue.is_empty()
             && self.env_wait.is_empty();
         if idle {
-            self.client = None;
-            self.ready = false;
-            self.crashed = false;
+            self.disconnect_helper();
         }
         idle
+    }
+
+    pub(super) fn disconnect_helper(&mut self) {
+        self.client = None;
+        self.ready = false;
+        self.crashed = false;
     }
 
     /// 正在看的标签，可变引用。
@@ -727,9 +731,7 @@ impl App {
         t.env_wait.clear();
         t.pending_input = None;
         t.active = 0;
-        t.client = None;
-        t.ready = false;
-        t.crashed = false;
+        t.disconnect_helper();
         for id in ids {
             self.forget_terminal_tab(id);
         }

@@ -85,6 +85,33 @@ fn panel_sizes_and_terminal_position_stay_in_their_window() {
     let width = app.layout.terminal.w;
     resize(&mut app, right, -40.0, 0.0);
     assert!(app.layout.terminal.w > width);
+    let adjusted = (app.terminal.height, app.terminal.width);
+    let saved = State::parse(&app.state.to_json());
+    let mut restored = app_with(&dir.join("short.rs"), true);
+    restored.state = saved;
+    restored.restore_panel_sizes(false);
+    assert_eq!(
+        (restored.terminal.height, restored.terminal.width),
+        adjusted
+    );
+    assert!(restored.terminal_right());
+    restored.close_folder();
+    let fresh = sample_folder("window-panel-fresh");
+    restored.open_folder_now(&fresh);
+    assert_eq!(
+        (restored.terminal.height, restored.terminal.width),
+        (0.0, 0.0)
+    );
+    assert!(!restored.terminal_right());
+    restored.close_folder();
+    restored.open_folder_now(&dir);
+    assert_eq!(
+        (restored.terminal.height, restored.terminal.width),
+        adjusted
+    );
+    assert!(restored.terminal_right());
+    drop(restored);
+    std::fs::remove_dir_all(fresh).unwrap();
     app.toggle_terminal_position();
     assert_eq!((app.layout.sidebar, app.layout.terminal), local);
     let mut shared = app.state.clone();

@@ -1337,6 +1337,7 @@ impl App {
         self.vim_persist();
         self.save_session();
         self.shutdown_debugging();
+        self.terminal.disconnect_helper();
     }
 }
 

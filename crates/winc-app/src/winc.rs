@@ -1321,7 +1321,7 @@ impl Winc {
         app.git.commit.set_flat(!app.git_commit_tree_on());
         let sort = crate::app::CommitSort::from_key(&app.state.commit_sort);
         app.git.commit.set_sort(sort);
-        app.restore_panel_sizes();
+        app.restore_panel_sizes(false);
         app.editor.diff_unified = app.config.diff_inline == Some(true);
         app.editor.diff_aligned = app.config.diff_align_unchanged == Some(true);
         (app.editor).set_align_columns(app.config.align_columns != Some(false));

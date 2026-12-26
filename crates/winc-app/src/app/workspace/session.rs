@@ -361,6 +361,7 @@ impl App {
             }),
             None => self.state.session_for(&root).cloned(),
         };
+        self.restore_terminal_layout(session.as_ref().map(|s| (s.panel_sizes, s.terminal_right)));
         // 单独打开一组中的打开的目录时不恢复附加的目录，这一组仍记在会话里。
         let alone = self.disk.open_alone.take().is_some_and(|path| path == root);
         self.disk.solo = alone && session.as_ref().is_some_and(|s| !s.folders.is_empty());
@@ -511,6 +512,7 @@ impl App {
             });
         }
         self.editor.workspace = None;
+        self.restore_terminal_layout(None);
         self.prune_config_problems();
         self.code_watch_host();
         self.disk.restoring = None;
@@ -704,6 +706,8 @@ impl App {
         let terminal = self.standalone_tmux_session(&tabs.slots);
         (!tabs.tabs.is_empty() || terminal.is_some()).then(|| Session {
             terminal,
+            panel_sizes: self.terminal_panel_sizes(),
+            terminal_right: self.window.terminal_right,
             tabs: tabs.tabs,
             active: tabs.active,
             languages: tabs.languages,
@@ -799,6 +803,8 @@ impl App {
         let panes = self.session_panes(&slots);
 
         let terminal = self.terminal_session_with_tabs(&slots);
+        let panel_sizes = self.terminal_panel_sizes();
+        let terminal_right = self.window.terminal_right;
         let aux = self.aux_session();
         let (run, run_folder) = self.session_run();
         let workspace = self.editor.workspace.as_ref();
@@ -892,6 +898,8 @@ impl App {
                 open_editors,
                 sections,
                 window,
+                panel_sizes,
+                terminal_right,
                 panes,
                 repositories,
                 aux,
