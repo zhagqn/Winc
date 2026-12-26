@@ -341,6 +341,7 @@ impl App {
             t.want_active = Some(active);
             t.want_names = wanted.iter().map(|tab| tab.name.clone()).collect();
             t.want_shells = wanted.iter().map(|tab| tab.shell.clone()).collect();
+            t.want_tmux_sessions = wanted.iter().map(|tab| tab.tmux_session.clone()).collect();
             // 辅助进程意外退出时没来得及保存：重开的终端另起文件名，不写回旧的输出。
             t.want_outputs.clear();
             t.want_into.clear();
@@ -645,6 +646,7 @@ impl App {
         if let Some((cwd, shell, integration, python)) = spawn.filter(|_| t.error.is_none()) {
             let names = std::mem::take(&mut t.want_names);
             let shells = std::mem::take(&mut t.want_shells);
+            let tmux_sessions = std::mem::take(&mut t.want_tmux_sessions);
             let intos = std::mem::take(&mut t.want_into);
             let editors = std::mem::take(&mut t.want_editor);
             let columns = std::mem::take(&mut t.want_groups);
@@ -686,7 +688,11 @@ impl App {
                     false => None,
                 };
                 let python = python.get(i).cloned().unwrap_or(TermPython::Off);
+                let restored_tmux = tmux_sessions.get(i).cloned().flatten();
                 let local_tmux = self.config.terminal_tmux == Some(true) && host.is_none();
+                let tmux_session = local_tmux.then(|| {
+                    restored_tmux.unwrap_or_else(|| format!("winc-{}-{}", std::process::id(), id))
+                });
                 let integrated = match (&integration, self.config.terminal_shell_integration) {
                     (Some(_), Some(false)) if !local_tmux => Integration::Off,
                     (Some(_), _) => Integration::On {
@@ -719,11 +725,9 @@ impl App {
                 apply_agent(&mut env);
                 if self.config.terminal_tmux == Some(true) && cfg!(unix) && host.is_none() {
                     if let Some(tmux) = tmux_path() {
+                        let session = tmux_session.clone().expect("本机 tmux 会话名");
                         env.push((b"WINC_TMUX".to_vec(), b"1".to_vec()));
-                        env.push((
-                            b"WINC_TMUX_SESSION".to_vec(),
-                            format!("winc-{}-{}", std::process::id(), id).into_bytes(),
-                        ));
+                        env.push((b"WINC_TMUX_SESSION".to_vec(), session.into_bytes()));
                         env.push((b"WINC_TMUX_BIN".to_vec(), os_bytes(tmux.as_os_str())));
                         if let Some(program) = &launch.program {
                             env.push((b"WINC_TMUX_SHELL".to_vec(), program.clone()));
@@ -761,6 +765,7 @@ impl App {
                 tab.slack = slack;
                 tab.name = names.get(i).cloned().unwrap_or_default();
                 tab.shell = chosen;
+                tab.tmux_session = tmux_session;
                 tab.typed = typed;
                 tab.output = output;
                 tab.set_host_shown(host.is_some() && host != open_host);

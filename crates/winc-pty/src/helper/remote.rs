@@ -58,7 +58,14 @@ impl Helper {
         }
         let nonce = integration::set_remote_nonce(&mut command);
         let term = self.terminal(size, scrollback, banner, (replay, false), nonce);
-        let mut tab = Tab::new(term, None, !banner.is_empty(), record);
+        let mut tab = Tab::new(
+            term,
+            None,
+            !banner.is_empty(),
+            record,
+            #[cfg(unix)]
+            None,
+        );
         tab.remote = Some(Remote {
             requests: vec![RemoteRequest::Start { command, size }],
             sent: 0,

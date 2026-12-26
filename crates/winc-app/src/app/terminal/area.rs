@@ -268,6 +268,8 @@ impl App {
         let t = &mut self.terminal;
         t.want_shells.resize(t.want.len(), None);
         t.want_shells.push(shell);
+        t.want_tmux_sessions.resize(t.want.len(), None);
+        t.want_tmux_sessions.push(None);
         t.want_into.resize(t.want.len(), None);
         t.want_into.push(None);
         t.want_editor.resize(t.want.len(), None);

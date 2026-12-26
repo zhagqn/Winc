@@ -175,6 +175,8 @@ pub(crate) struct TermTab {
     pub ended: Option<TabEnd>,
     /// 从菜单选的 shell 的启动命令；`None` 是默认 shell。
     pub shell: Option<String>,
+    /// 本机 tmux 模式使用的会话名；关闭 Winc 时先 detach，重开项目时重新 attach。
+    pub tmux_session: Option<String>,
     /// 是否向其中输入过内容。
     pub typed: bool,
     /// 保存最近输出的文件名（见 `App::terminal_outputs_dir`）；不保存时为 `None`。
@@ -348,6 +350,7 @@ impl TermTab {
             process: String::new(),
             ended: None,
             shell: None,
+            tmux_session: None,
             typed: false,
             output: None,
             remote_target: None,
@@ -603,6 +606,9 @@ impl TermTab {
     /// 里面有程序在运行时返回它的名字（关标签前要确认）：shell 报了正在运行的命令，或者前台进程
     /// 不是 shell 本身。
     pub fn busy(&self) -> Option<&str> {
+        if self.tmux_session.is_some() {
+            return None;
+        }
         const SHELLS: &[&str] = &[
             "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu",
         ];

@@ -410,6 +410,9 @@ impl TerminalPanel {
             if i < self.want_shells.len() {
                 self.want_shells.remove(i);
             }
+            if i < self.want_tmux_sessions.len() {
+                self.want_tmux_sessions.remove(i);
+            }
             if i < self.want_outputs.len() {
                 self.want_outputs.remove(i);
             }

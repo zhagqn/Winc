@@ -119,10 +119,39 @@ struct Tab {
     record: Option<PathBuf>,
     /// 程序在远端主机上运行时的传送状态，这时没有 `pty`。程序结束或连接断开以后为 `None`。
     remote: Option<Remote>,
+    /// 本机 tmux 会话；关闭 Winc 前先脱离客户端，让会话和其中的程序继续运行。
+    #[cfg(unix)]
+    tmux: Option<TmuxSession>,
+}
+
+#[cfg(unix)]
+struct TmuxSession {
+    bin: PathBuf,
+    name: Vec<u8>,
+}
+
+#[cfg(unix)]
+impl TmuxSession {
+    fn detach(&self) {
+        use std::os::unix::ffi::OsStrExt;
+
+        let _ = std::process::Command::new(&self.bin)
+            .arg("detach-client")
+            .arg("-s")
+            .arg(std::ffi::OsStr::from_bytes(&self.name))
+            .status();
+    }
 }
 
 impl Tab {
-    fn new(term: Terminal, pty: Option<Pty>, banner: bool, record: Option<PathBuf>) -> Tab {
+    #[cfg_attr(windows, allow(unused_variables))]
+    fn new(
+        term: Terminal,
+        pty: Option<Pty>,
+        banner: bool,
+        record: Option<PathBuf>,
+        #[cfg(unix)] tmux: Option<TmuxSession>,
+    ) -> Tab {
         Tab {
             term,
             pty,
@@ -141,6 +170,8 @@ impl Tab {
             banner,
             record,
             remote: None,
+            #[cfg(unix)]
+            tmux,
         }
     }
 
@@ -259,9 +290,15 @@ impl Helper {
     /// 最多等待 [`FINISH_WAIT`]：进程组在 SIGKILL 之后仍未退出时（如处于不可中断的睡眠）不再等待。
     fn finish(&mut self) {
         let tabs = std::mem::take(&mut self.tabs);
-        tabs.values().for_each(record);
-        for pty in tabs.into_values().filter_map(|tab| tab.pty) {
-            self.close(pty);
+        for mut tab in tabs.into_values() {
+            record(&tab);
+            #[cfg(unix)]
+            if let Some(tmux) = &tab.tmux {
+                tmux.detach();
+            }
+            if let Some(pty) = tab.pty.take() {
+                self.close(pty);
+            }
         }
         let deadline = Instant::now() + FINISH_WAIT;
         loop {
@@ -530,11 +567,15 @@ impl Helper {
                 }
             }
             ToHelper::Close { tab } => {
-                if let Some(Tab { pty, remote, .. }) = self.tabs.remove(&tab) {
-                    if let Some(pty) = pty {
+                if let Some(mut tab_state) = self.tabs.remove(&tab) {
+                    #[cfg(unix)]
+                    if let Some(tmux) = &tab_state.tmux {
+                        tmux.detach();
+                    }
+                    if let Some(pty) = tab_state.pty.take() {
                         self.close(pty);
                     }
-                    if remote.is_some() {
+                    if tab_state.remote.is_some() {
                         let request = RemoteRequest::Close;
                         self.send(&FromHelper::Remote { tab, request });
                     }
@@ -685,7 +726,15 @@ impl Helper {
                 let mut term = self.terminal(size, scrollback, banner, (replay, repaints), nonce);
                 #[cfg(windows)]
                 term.set_msys(msys);
-                let tab = Tab::new(term, Some(pty), !banner.is_empty(), record);
+                let tmux = (lookup(&env, b"WINC_TMUX") == Some(b"1"))
+                    .then_some(())
+                    .map(|_| TmuxSession {
+                        bin: path_of(lookup(&env, b"WINC_TMUX_BIN").unwrap_or(b"tmux").to_vec()),
+                        name: lookup(&env, b"WINC_TMUX_SESSION")
+                            .unwrap_or(b"winc")
+                            .to_vec(),
+                    });
+                let tab = Tab::new(term, Some(pty), !banner.is_empty(), record, tmux);
                 self.tabs.insert(id, tab);
                 self.spawned = true;
             }

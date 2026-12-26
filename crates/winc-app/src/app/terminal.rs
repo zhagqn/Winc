@@ -290,6 +290,8 @@ pub(crate) struct TerminalPanel {
     want_names: Vec<String>,
     /// `want` 里各标签的 shell，和 `want` 一一对应；`None` 或数量不足的部分用默认 shell。
     pub want_shells: Vec<Option<String>>,
+    /// `want` 里各标签的 tmux 会话名，和 `want` 一一对应。
+    pub want_tmux_sessions: Vec<Option<String>>,
     /// `want` 里各标签上次保存最近输出的文件名（恢复现场时），和 `want` 一一对应：建标签时先
     /// 写回其中的输出，沿用文件名；空的或数量不足的部分新起一个。
     want_outputs: Vec<String>,
@@ -715,6 +717,7 @@ impl App {
         t.want.clear();
         t.want_names.clear();
         t.want_shells.clear();
+        t.want_tmux_sessions.clear();
         t.want_outputs.clear();
         t.want_into.clear();
         t.want_editor.clear();
@@ -905,6 +908,8 @@ impl App {
         let t = &mut self.terminal;
         t.want_shells.resize(t.want.len(), None);
         t.want_shells.push(shell);
+        t.want_tmux_sessions.resize(t.want.len(), None);
+        t.want_tmux_sessions.push(None);
         t.want_into.resize(t.want.len(), None);
         t.want_into.push(t.split_into.take());
         t.want_editor.resize(t.want.len(), None);

@@ -367,6 +367,8 @@ pub struct TerminalSession {
     /// 各标签从菜单选的 shell 的启动命令，和 `tabs` 一一对应；空的是默认 shell，比 `tabs` 短时
     /// 后面的都是默认 shell。
     pub shells: Vec<String>,
+    /// tmux 会话名，和 `tabs` 一一对应；空的是普通终端。
+    pub tmux_sessions: Vec<String>,
     /// 各标签最近输出的保存文件名（见 [`terminal_outputs_dir`]），和 `tabs` 一一对应；空的是没有
     /// 保存，比 `tabs` 短时后面的都没有。
     pub outputs: Vec<String>,

@@ -11,6 +11,7 @@ struct SavedShell {
     name: String,
     shell: Option<String>,
     output: String,
+    tmux_session: Option<String>,
 }
 
 impl App {
@@ -37,6 +38,7 @@ impl App {
                     name: tab.name.clone(),
                     shell: tab.shell.clone(),
                     output: tab.output.clone().unwrap_or_default(),
+                    tmux_session: tab.tmux_session.clone(),
                 });
             }
         }
@@ -48,6 +50,7 @@ impl App {
                     name: t.want_names.get(i).cloned().unwrap_or_default(),
                     shell: t.want_shells.get(i).cloned().flatten(),
                     output: t.want_outputs.get(i).cloned().unwrap_or_default(),
+                    tmux_session: t.want_tmux_sessions.get(i).cloned().flatten(),
                 });
             }
         }
@@ -103,6 +106,10 @@ impl App {
             names: all.iter().map(|s| s.name.clone()).collect(),
             shells: (all.iter())
                 .map(|s| s.shell.clone().unwrap_or_default())
+                .collect(),
+            tmux_sessions: all
+                .iter()
+                .map(|s| s.tmux_session.clone().unwrap_or_default())
                 .collect(),
             outputs: (all.iter())
                 .filter(|_| saving)
@@ -204,6 +211,11 @@ impl App {
         t.want = dirs.iter().map(|p| os_bytes(p.as_os_str())).collect();
         t.want_names.clone_from(&session.names);
         t.want_outputs.clone_from(&session.outputs);
+        t.want_tmux_sessions = session
+            .tmux_sessions
+            .iter()
+            .map(|name| (!name.is_empty()).then(|| name.clone()))
+            .collect();
         // 远端目录的 shell 是那台主机上的路径，无法在本机检查；建标签时按那台主机上检测到的
         // shell 确认。
         let saved = session.shells.iter().zip(&dirs);

@@ -87,6 +87,10 @@ pub(super) fn session_json(session: &Session) -> Json {
             let shells = t.shells.iter().map(|s| Json::String(s.clone()));
             fields.push(("shells", Json::Array(shells.collect())));
         }
+        if t.tmux_sessions.iter().any(|s| !s.is_empty()) {
+            let sessions = t.tmux_sessions.iter().map(|s| Json::String(s.clone()));
+            fields.push(("tmuxSessions", Json::Array(sessions.collect())));
+        }
         // 都没保存输出时不写。
         if t.outputs.iter().any(|o| !o.is_empty()) {
             let outputs = t.outputs.iter().map(|o| Json::String(o.clone()));
@@ -259,6 +263,13 @@ pub(super) fn read_session(
             let shells = shells.iter().map(|s| s.as_str().unwrap_or_default());
             shells.map(str::to_owned).collect()
         });
+        let tmux_sessions = t
+            .get("tmuxSessions")
+            .and_then(Json::as_array)
+            .map(|sessions| {
+                let sessions = sessions.iter().map(|s| s.as_str().unwrap_or_default());
+                sessions.map(str::to_owned).collect()
+            });
         let names = t.get("names").and_then(Json::as_array).map(|names| {
             let names = names.iter().map(|n| n.as_str().unwrap_or_default());
             names.map(str::to_owned).collect()
@@ -277,6 +288,7 @@ pub(super) fn read_session(
             tabs,
             names: names.unwrap_or_default(),
             shells: shells.unwrap_or_default(),
+            tmux_sessions: tmux_sessions.unwrap_or_default(),
             outputs: outputs.unwrap_or_default(),
             open: t.get("open").and_then(Json::as_bool).unwrap_or(false),
             maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
