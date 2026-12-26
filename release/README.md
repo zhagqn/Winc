@@ -16,8 +16,10 @@ branch. Add a repository secret named `WINC_UPDATE_PRIVATE_KEY` containing a bas
 32-byte Ed25519 seed (generate it once with `openssl rand -base64 32`) and keep it unchanged
 for every release. Run **Personal release** manually on a trusted branch. It uses the checked-out
 commit and publishes a GitHub Release whose `latest/download` URL is the in-app update channel.
-Keep the upstream VERSION unchanged on dev. Only the runners append `-r.<run number>`, for example
-`0.3.1033-r.4`. Dispatch a new run for each release; retries retain the same number. Publish only
+Keep the upstream VERSION unchanged on dev. The workflow computes one revision for all jobs from
+the highest matching `personal-<VERSION>-r.N` tag in the fork. For example, after `0.3.1030-r.22`,
+the next build is `0.3.1030-r.23` or `0.3.1031-r.1` if VERSION advances to `0.3.1031`.
+Runs that never create a tag do not consume a revision. Keep published tags. Publish only
 from dev, with a stable upstream version. Keep this workflow and signing key across upgrades.
 Use `git fetch upstream dev` and `git merge upstream/dev` to sync, then test and push to origin.
 Only the manually dispatched personal workflow should publish Latest in this fork.
