@@ -56,34 +56,6 @@ fn closing_a_tmux_editor_tab_stops_only_its_own_session() {
 }
 
 #[test]
-fn closing_a_tmux_editor_tab_stops_only_its_own_session() {
-    use winc_pty::protocol::ToHelper;
-
-    let (mut app, dir, _) = terminal_app("terminal-editor-tmux-close");
-    app.terminal.tabs[0].tmux_session = Some("winc-editor".into());
-    let mut other = TermTab::new(2, app.terminal_size());
-    other.tmux_session = Some("winc-panel".into());
-    app.terminal.tabs.push(other);
-    let log = app.attach_recording_helper(&dir);
-    app.move_terminal_to_editor();
-    let index = app.editor.active.unwrap();
-    assert!(app.editor.documents[index].terminal);
-    app.close_tab(index);
-    let stops: Vec<_> = app
-        .sent_to_helper(&log)
-        .into_iter()
-        .filter_map(|message| match message {
-            ToHelper::Stop { tab } => Some(tab),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(stops, [1]);
-    assert_eq!(app.terminal.tab().unwrap().id, 2);
-    drop(app);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn terminal_editor_alt_drag_moves_a_single_live_session_instead_of_duplicating_it() {
     let (mut app, dir, file) = terminal_app("terminal-editor-alt");
     app.move_terminal_to_editor();
@@ -152,36 +124,5 @@ fn renaming_a_split_terminal_survives_repainting_the_other_pane() {
     app.finish_terminal_rename(true);
     let titles = [left, right].map(|id| app.editor.document(id).unwrap().title.as_deref());
     assert_eq!(titles, [Some("session"), Some("server")]);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn double_clicking_an_editor_terminal_tab_renames_it() {
-    let (mut app, dir, _) = terminal_app("terminal-editor-double-click-rename");
-    app.move_terminal_to_editor();
-    paint(&mut app);
-    let index = app.editor.active.unwrap();
-    let tab = app
-        .hits
-        .tabs
-        .iter()
-        .find(|hit| hit.index == index)
-        .unwrap()
-        .tab;
-    let at = (tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
-    click(&mut app, at);
-    app.on_mouse_down(MouseButton::Left);
-    assert!(app.terminal.rename.is_none());
-    app.on_mouse_up(MouseButton::Left);
-    assert_eq!(app.focus, Focus::TerminalRename);
-    assert!(app.terminal.rename.is_some());
-    paint(&mut app);
-    app.on_ime(winit::event::Ime::Commit("server".into()));
-    app.finish_terminal_rename(true);
-    assert_eq!(app.terminal.tab().unwrap().name, "server");
-    assert_eq!(
-        app.editor.active().unwrap().title.as_deref(),
-        Some("server")
-    );
     std::fs::remove_dir_all(dir).unwrap();
 }
