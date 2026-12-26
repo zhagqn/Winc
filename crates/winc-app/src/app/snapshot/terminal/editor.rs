@@ -198,7 +198,12 @@ fn tmux_preserves_both_project_tabs_across_quit_and_window_close() {
     let original = sessions(&app);
     assert_eq!(original.len(), 2);
     assert_ne!(original[0], original[1]);
+    app.ask_quit();
+    assert!(app.closing.quit_requested);
+    assert!(app.terminal_connected());
     app.prepare_exit();
+    assert!(!app.terminal_connected());
+    assert_eq!(sessions(&app), original);
     let mut reopened = app_with(&path, false);
     reopened.config = app.config.clone();
     reopened.state = State::load_from(&dir.join("state.json"));
@@ -225,17 +230,26 @@ fn standalone_tmux_restores_only_local_sessions_without_editor_files() {
     let mut app = blank_app(false);
     app.config.terminal_tmux = Some(true);
     show_terminal(&mut app, "");
+    app.terminal.width = 552.0;
+    app.terminal.height = 315.0;
+    app.window.terminal_right = Some(true);
     app.terminal.tabs[0].tmux_session = Some("winc-local".into());
     add_tab(&mut app, "ssh", "");
     app.terminal.tabs[1].set_remote_target(Some(winc_backend::Target::new("devbox").unwrap()));
     let mut state = State::default();
     state.standalone = app.standalone_session(true);
-    let loaded = State::parse(&state.to_json());
-    let saved = loaded.standalone.unwrap();
-    assert!(saved.tabs.is_empty());
     let mut reopened = blank_app(false);
     reopened.config = app.config.clone();
-    reopened.opening.standalone_terminal = saved.terminal;
+    reopened.state = State::parse(&state.to_json());
+    reopened.restore_panel_sizes(true);
+    assert!(reopened.terminal_right());
+    assert_eq!(
+        (reopened.terminal.width, reopened.terminal.height),
+        (552.0, 315.0)
+    );
+    let saved = reopened.state.standalone.as_ref().unwrap();
+    assert!(saved.tabs.is_empty());
+    reopened.opening.standalone_terminal = saved.terminal.clone();
     reopened.restore_terminal_for_window();
     assert_eq!(reopened.terminal.want.len(), 1);
     assert_eq!(

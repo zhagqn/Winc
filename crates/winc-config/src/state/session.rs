@@ -162,6 +162,12 @@ pub(super) fn session_json(session: &Session) -> Json {
     if let Some(frame) = &session.window {
         items.push(("window", window_json(frame)));
     }
+    if let Some(sizes) = session.panel_sizes.json() {
+        items.push(("panelSizes", sizes));
+    }
+    if let Some(right) = session.terminal_right {
+        items.push(("terminalRight", Json::Bool(right)));
+    }
     if let Some(panes) = &session.panes {
         items.push(("panes", panes_json(panes)));
     }
@@ -363,6 +369,8 @@ pub(super) fn read_session(
         sections: read_sections(s.get("sections")),
         open_editors: (s.get("openEditors").and_then(Json::as_bool)).unwrap_or(false),
         window: (s.get("window").and_then(Json::as_object)).and_then(window_frame),
+        panel_sizes: super::PanelSizes::read(s),
+        terminal_right: s.get("terminalRight").and_then(Json::as_bool),
         panes: s.get("panes").and_then(read_panes),
         repositories: read_repositories(s),
         aux: read_aux(s),
