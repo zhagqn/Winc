@@ -120,6 +120,23 @@ pub(in crate::app::terminal) struct Launch {
     pub(in crate::app::terminal) remote: Option<winc_backend::Target>,
 }
 
+impl Launch {
+    pub(super) fn tmux_shell(&self, env: &[(Vec<u8>, Vec<u8>)]) -> Option<Vec<u8>> {
+        if !cfg!(unix) || !self.args.is_empty() || self.remote.is_some() {
+            return None;
+        }
+        let program = self.program.as_ref().or_else(|| {
+            env.iter()
+                .find(|(key, _)| key == b"SHELL")
+                .map(|(_, value)| value)
+        })?;
+        match program.rsplit(|byte| *byte == b'/').next()? {
+            b"bash" | b"zsh" | b"fish" => Some(program.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// 返回在目录 `cwd` 新建终端时的启动方式。
 ///
 /// `cwd` 在远端主机上时运行 `ssh` 登录那台主机并进入该目录，见 [`remote_launch`]。没有给出
@@ -260,8 +277,7 @@ pub(super) fn windows_launch(
 
     let words = match command {
         Some(command) => crate::app::terminal::shells::command_words(command),
-        None if login == Shell::Cmd => vec!["cmd.exe".to_owned()],
-        None => vec!["powershell.exe".to_owned(), "-NoLogo".to_owned()],
+        None => vec!["cmd.exe".to_owned()],
     };
     let dir = winc_backend::host_path::windows_text(&at.path).map(|dir| dir.replace('/', "\\"));
     let line = if login == Shell::Cmd {
@@ -280,12 +296,15 @@ pub(super) fn windows_launch(
         }
     } else {
         let quote = |word: &str| format!("'{}'", word.replace('\'', "''"));
-        let run = words
-            .iter()
-            .map(|word| quote(word))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let env = host_env::powershell_env(&at.target, &[]);
+        let run = match command {
+            Some(_) => (words.iter())
+                .map(|word| quote(word))
+                .collect::<Vec<_>>()
+                .join(" "),
+            // 取登录 shell 自身的程序：它可能是 Windows PowerShell，也可能是 PowerShell。
+            None => "(Get-Process -Id $PID).Path -NoLogo".to_owned(),
+        };
+        let env = host_env::powershell_env(&at.target, &[], true);
         match dir {
             Some(dir) => format!("{env}Set-Location -LiteralPath {}; & {run}", quote(&dir)),
             None => format!("{env}& {run}"),
@@ -426,6 +445,10 @@ pub(in crate::app::terminal) fn environment(
         "WINC_PROMPT",
         "WINC_PYTHON",
         "WINC_PYTHON_ENV",
+        "WINC_TMUX",
+        "WINC_TMUX_BIN",
+        "WINC_TMUX_SHELL",
+        "WINC_TMUX_SESSION",
         TERMINAL_ENV,
         // 辅助进程不去掉这个变量，从其他调试器的终端中启动时在这里去掉。
         "VSCODE_INSPECTOR_OPTIONS",

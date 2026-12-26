@@ -197,6 +197,7 @@ impl Hover {
                     StatusItem::Position
                         | StatusItem::Debug
                         | StatusItem::Lsp
+                        | StatusItem::Remote
                         | StatusItem::PluginPanel(_)
                         | StatusItem::Plugin(_)
                 )

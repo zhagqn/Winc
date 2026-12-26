@@ -94,6 +94,40 @@ fn exited_shells_and_a_crashed_helper_restart() {
 }
 
 #[test]
+fn tmux_tabs_are_unique_across_windows_and_reuse_saved_sessions() {
+    if !terminal::tmux_installed() {
+        return;
+    }
+    let open = |session: &winc_config::TerminalSession, shell: &str| {
+        let mut app = blank_app(false);
+        app.config.terminal_enabled = Some(true);
+        app.config.terminal_tmux = Some(true);
+        app.config.terminal_shell = Some(shell.into());
+        app.attach_idle_helper();
+        app.restore_terminal(session);
+        app.relayout();
+        app.terminal_session_with_tabs(&[]).unwrap()
+    };
+    let saved = winc_config::TerminalSession {
+        tabs: vec![PathBuf::from("/tmp"); 2],
+        open: true,
+        ..winc_config::TerminalSession::default()
+    };
+    let first = open(&saved, "/bin/bash");
+    let second = open(&saved, "/bin/bash");
+    assert!(
+        first
+            .tmux_sessions
+            .iter()
+            .all(|name| name.starts_with("winc-"))
+    );
+    assert_ne!(first.tmux_sessions[0], first.tmux_sessions[1]);
+    assert_ne!(first.tmux_sessions[0], second.tmux_sessions[0]);
+    assert_eq!(open(&first, "/bin/bash").tmux_sessions, first.tmux_sessions);
+    assert_eq!(open(&first, "/bin/sh").tmux_sessions, ["", ""]);
+}
+
+#[test]
 fn terminal_tabs_come_back_with_the_folder() {
     use super::add_tab;
 

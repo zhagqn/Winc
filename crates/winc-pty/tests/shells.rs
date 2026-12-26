@@ -239,6 +239,52 @@ impl Shell {
 }
 
 #[test]
+fn tmux_survives_helper_exit_and_reconnects_to_the_same_shell() {
+    let (Some(tmux), Some(bash)) = (find("tmux"), find("bash")) else {
+        return;
+    };
+    let temp = Temp::new("tmux");
+    let wrapper = temp.0.join("tmux");
+    let binary = winc_pty::scripts::single_quoted(&tmux);
+    write_script(
+        &wrapper,
+        &format!("#!/bin/sh\nexec {binary} -f /dev/null -S \"$0.sock\" \"$@\"\n"),
+    );
+    temp.write(
+        "home/.bashrc",
+        "if [[ -n $TMUX ]]; then echo winc-ready; fi\n",
+    );
+    let start = || {
+        let vars = env(
+            &temp.home(),
+            &[
+                ("WINC_TMUX", "1"),
+                ("WINC_TMUX_BIN", wrapper.to_str().unwrap()),
+                ("WINC_TMUX_SESSION", "winc-test"),
+                ("WINC_TMUX_SHELL", &bash),
+            ],
+        );
+        let mut shell = Shell::start(&bash, false, vars, &temp.0.join("shell"));
+        shell.client.until_text("winc-ready");
+        shell
+    };
+    let mut first = start();
+    first.input("marker=alive; echo saved-$marker\r");
+    first.client.until_text("saved-alive");
+    drop(first.client.stdin.take());
+    let deadline = std::time::Instant::now() + common::WAIT;
+    while first.client.child.try_wait().unwrap().is_none() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut second = start();
+    second.input("echo restored-$marker\r");
+    second.client.until_text("restored-alive");
+    second.input("exit\r");
+    assert_eq!(second.client.until_exit(), 0);
+}
+
+#[test]
 fn zsh_reads_the_users_zdotdir_and_reports_blocks() {
     let Some(zsh) = find("zsh") else { return };
     let t = Temp::new("zsh");

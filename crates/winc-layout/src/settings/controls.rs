@@ -171,11 +171,13 @@ impl Setting {
             | Setting::Outline
             | Setting::LineNumbers
             | Setting::DiffInline
+            | Setting::DiffAlign
             | Setting::DiffCollapse
             | Setting::DiffIndentHeuristic
             | Setting::StatusBar
             | Setting::FullTabNames
             | Setting::TabBarNavigation
+            | Setting::TabActionCloseVisibility
             | Setting::CloseTabOnDoubleClick
             | Setting::RenameOnTabClick
             | Setting::NewFileOnDoubleClick
@@ -202,6 +204,7 @@ impl Setting {
             | Setting::InsertFinalNewline
             | Setting::FormatOnSave
             | Setting::FixOnSave
+            | Setting::OrganizeImportsOnSave
             | Setting::LspAutoStart
             | Setting::LspInlayHints
             | Setting::LspProblems
@@ -362,6 +365,7 @@ impl Setting {
             | Setting::PluginLog(_)
             | Setting::CommunityPlugin(_) => SettingControl::Button,
             Setting::OpenConfig
+            | Setting::OpenProjectConfig
             | Setting::DefaultApps
             | Setting::ExportSettings
             | Setting::ImportSettings

@@ -101,6 +101,32 @@ impl SettingsPage {
         })
     }
 
+    /// 返回分类的稳定持久化键名，用于记住上次停留的分类页。
+    pub fn key(self) -> &'static str {
+        match self {
+            SettingsPage::General => "general",
+            SettingsPage::Appearance => "appearance",
+            SettingsPage::Editor => "editor",
+            SettingsPage::Files => "files",
+            SettingsPage::Markdown => "markdown",
+            SettingsPage::Format => "format",
+            SettingsPage::LanguageServices => "languageServices",
+            SettingsPage::Git => "git",
+            SettingsPage::Terminal => "terminal",
+            SettingsPage::Debug => "debug",
+            SettingsPage::Remote => "remote",
+            SettingsPage::Plugins => "plugins",
+            SettingsPage::Modules => "modules",
+            SettingsPage::Keys => "keys",
+            SettingsPage::About => "about",
+        }
+    }
+
+    /// 按 [`Self::key`] 还原分类页；未知键名返回 `None`。
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.key() == key)
+    }
+
     /// 返回分类的标题。
     pub fn title(self) -> &'static str {
         match self {
@@ -177,7 +203,12 @@ impl SettingsPage {
                 }
                 sections.push(group(
                     t!("settings-group-settings-file"),
-                    vec![S::OpenConfig, S::ExportSettings, S::ImportSettings],
+                    vec![
+                        S::OpenConfig,
+                        S::OpenProjectConfig,
+                        S::ExportSettings,
+                        S::ImportSettings,
+                    ],
                 ));
                 sections
             }
@@ -315,6 +346,7 @@ impl SettingsPage {
                         S::NewFileOnDoubleClick,
                         S::FullTabNames,
                         S::TabBarNavigation,
+                        S::TabActionCloseVisibility,
                         S::MaxTabs,
                         S::HttpResponseBeside,
                     ],
@@ -470,6 +502,7 @@ impl SettingsPage {
                         vec![
                             S::GitCombinedDiff,
                             S::DiffInline,
+                            S::DiffAlign,
                             S::DiffCollapse,
                             S::DiffIndentHeuristic,
                             S::GitInlineBlame,
@@ -589,6 +622,7 @@ impl SettingsPage {
                             S::InsertFinalNewline,
                             S::FormatOnSave,
                             S::FixOnSave,
+                            S::OrganizeImportsOnSave,
                             S::SkipOnSave,
                         ],
                     ),
@@ -717,6 +751,7 @@ impl Setting {
             S::CursorBlinking | S::DragAndDrop | S::AutoPair(_) => SettingsPage::Editor,
             S::FullTabNames
             | S::TabBarNavigation
+            | S::TabActionCloseVisibility
             | S::CloseTabOnDoubleClick
             | S::RenameOnTabClick
             | S::NewFileOnDoubleClick
@@ -765,6 +800,7 @@ impl Setting {
             S::FormatOnSave | S::FixOnSave | S::SkipOnSave | S::FormatCommand(_) => {
                 SettingsPage::Format
             }
+            S::OrganizeImportsOnSave => SettingsPage::Format,
             S::FixCommand(_) | S::AddLanguage | S::AddFixLanguage => SettingsPage::Format,
             S::LspAutoStart
             | S::LspInlayHints
@@ -776,9 +812,7 @@ impl Setting {
             | S::TerminalTmux
             | S::TerminalPosition
             | S::TerminalTabPosition
-            | S::TerminalFont => {
-                SettingsPage::Terminal
-            }
+            | S::TerminalFont => SettingsPage::Terminal,
             S::TerminalSize
             | S::TerminalFullWidth
             | S::TerminalLineHeight
@@ -805,6 +839,7 @@ impl Setting {
             | S::GitConfirmCommitAll
             | S::GitTree
             | S::DiffInline
+            | S::DiffAlign
             | S::DiffCollapse
             | S::DiffIndentHeuristic => SettingsPage::Git,
             S::GitCombinedDiff | S::GitScanDepth => SettingsPage::Git,
@@ -831,7 +866,9 @@ impl Setting {
             | S::AiHeader(_)
             | S::AddAiHeader => SettingsPage::Git,
             S::ExplorerMenu | S::FileAssociations | S::DefaultApps => SettingsPage::General,
-            S::OpenConfig | S::ExportSettings | S::ImportSettings => SettingsPage::General,
+            S::OpenConfig | S::OpenProjectConfig | S::ExportSettings | S::ImportSettings => {
+                SettingsPage::General
+            }
             S::InstallPlugin
             | S::PluginSearch
             | S::PluginCategory

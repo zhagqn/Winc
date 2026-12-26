@@ -657,6 +657,7 @@ impl App {
                 .unwrap_or(t.tab_count() + t.want.len().saturating_sub(1));
             // 同时新建的标签共用一次读取的结果。
             let base = winc_backend::local::environment();
+            let tmux = std::cell::LazyCell::new(tmux_path);
             for (i, want) in std::mem::take(&mut t.want).into_iter().enumerate() {
                 t.next_id = t.next_id.wrapping_add(1);
                 let id = t.next_id;
@@ -688,18 +689,14 @@ impl App {
                     false => None,
                 };
                 let python = python.get(i).cloned().unwrap_or(TermPython::Off);
-                let restored_tmux = tmux_sessions.get(i).cloned().flatten();
-                let local_tmux = self.config.terminal_tmux == Some(true) && host.is_none();
-                let tmux_session = local_tmux.then(|| {
-                    restored_tmux.unwrap_or_else(|| format!("winc-{}-{}", std::process::id(), id))
-                });
-                let integrated = match (&integration, self.config.terminal_shell_integration) {
-                    (Some(_), Some(false)) if !local_tmux => Integration::Off,
-                    (Some(_), _) => Integration::On {
-                        prompt,
-                        python: python.clone(),
-                    },
-                    (None, _) => Integration::Off,
+                let integrated = match &integration {
+                    Some(_) if self.config.terminal_shell_integration != Some(false) => {
+                        Integration::On {
+                            prompt,
+                            python: python.clone(),
+                        }
+                    }
+                    _ => Integration::Off,
                 };
                 let shell = chosen.as_deref().or(shell.as_deref());
                 let group = columns.get(i).copied().unwrap_or(t.group_at);
@@ -723,17 +720,25 @@ impl App {
                 });
                 let mut env = environment(base.clone(), prompt, &python, git_editor);
                 apply_agent(&mut env);
-                if self.config.terminal_tmux == Some(true) && cfg!(unix) && host.is_none() {
-                    if let Some(tmux) = tmux_path() {
-                        let session = tmux_session.clone().expect("本机 tmux 会话名");
-                        env.push((b"WINC_TMUX".to_vec(), b"1".to_vec()));
-                        env.push((b"WINC_TMUX_SESSION".to_vec(), session.into_bytes()));
-                        env.push((b"WINC_TMUX_BIN".to_vec(), os_bytes(tmux.as_os_str())));
-                        if let Some(program) = &launch.program {
-                            env.push((b"WINC_TMUX_SHELL".to_vec(), program.clone()));
-                        }
-                    }
-                }
+                let tmux_session = if self.config.terminal_tmux == Some(true)
+                    && host.is_none()
+                    && integration.is_some()
+                    && let Some(program) = launch.tmux_shell(&env)
+                    && let Some(bin) = tmux.as_ref()
+                {
+                    let session = tmux_sessions
+                        .get(i)
+                        .cloned()
+                        .flatten()
+                        .unwrap_or_else(|| format!("winc-{}", output::new_name()));
+                    env.push((b"WINC_TMUX_SHELL".to_vec(), program));
+                    env.push((b"WINC_TMUX".to_vec(), b"1".to_vec()));
+                    env.push((b"WINC_TMUX_SESSION".to_vec(), session.as_bytes().to_vec()));
+                    env.push((b"WINC_TMUX_BIN".to_vec(), os_bytes(bin.as_os_str())));
+                    Some(session)
+                } else {
+                    None
+                };
                 let spawn = ToHelper::Spawn {
                     tab: id,
                     program: launch.program,

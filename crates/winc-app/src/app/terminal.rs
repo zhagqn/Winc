@@ -107,11 +107,11 @@ pub(crate) fn tmux_path() -> Option<PathBuf> {
             Path::new("/usr/bin/tmux").to_owned(),
         ]);
         candidates.into_iter().find_map(|path| {
-            let status = std::process::Command::new(&path).arg("-V").status().ok()?;
-            if !status.success() {
+            let output = std::process::Command::new(&path).arg("-V").output().ok()?;
+            if !output.status.success() {
                 return None;
             }
-            path.canonicalize()
+            winc_config::files::canonicalize(&path)
                 .ok()
                 .or_else(|| path.is_absolute().then_some(path))
         })

@@ -70,6 +70,29 @@ fn an_unreadable_or_damaged_file_is_not_overwritten_with_an_empty_state() {
 }
 
 #[test]
+fn terminal_tmux_sessions_keep_their_tab_positions() {
+    let folder = Path::new("/p");
+    let mut state = State::default();
+    state.set_session(Session {
+        folder: folder.to_owned(),
+        terminal: Some(TerminalSession {
+            tabs: vec![folder.to_owned(); 3],
+            tmux_sessions: vec!["winc-first".into(), String::new(), "winc-third".into()],
+            ..TerminalSession::default()
+        }),
+        ..Session::default()
+    });
+    let loaded = State::parse(&state.to_json());
+    let terminal = loaded
+        .session_for(folder)
+        .unwrap()
+        .terminal
+        .as_ref()
+        .unwrap();
+    assert_eq!(terminal.tmux_sessions, ["winc-first", "", "winc-third"]);
+}
+
+#[test]
 fn editor_placement_is_optional_and_bad_placement_keeps_the_shells() {
     let parse = |placement: &str| {
         let text = format!(

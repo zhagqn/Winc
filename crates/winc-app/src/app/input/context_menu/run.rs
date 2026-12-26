@@ -79,6 +79,11 @@ impl App {
                     );
                 }
             }
+            MenuTarget::PluginNotes(notes) => {
+                if let MenuCommand::PageOption(index) = command {
+                    self.plugin_note_chosen(&notes, index);
+                }
+            }
             MenuTarget::PageSelect(doc, id, options, _) => {
                 if let MenuCommand::PageOption(index) = command {
                     self.choose_page_option(doc, &id, &options, index);
@@ -767,6 +772,11 @@ impl App {
                     self.activate_tab(i);
                 }
             }
+            MenuTarget::TableSheets => {
+                if let MenuCommand::ShowTableSheet(i) = command {
+                    self.select_table_sheet(i);
+                }
+            }
             MenuTarget::Lsp(id) => {
                 self.run_lsp_command(command, id);
             }
@@ -1182,6 +1192,7 @@ impl App {
             }
             MenuCommand::Close => self.close_tabs(selection()),
             MenuCommand::MoveToNewWindow => self.move_tabs_to_new_window(&selection()),
+            MenuCommand::CopyToNewWindow => self.copy_tabs_to_new_window(&selection()),
             MenuCommand::MoveToOtherWindow => self.move_tabs_to_other_window(&selection()),
             MenuCommand::SplitRight | MenuCommand::SplitDown => {
                 self.activate_tab(index);

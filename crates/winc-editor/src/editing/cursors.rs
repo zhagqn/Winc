@@ -430,6 +430,15 @@ impl Document {
         self.set_selections(all, last);
     }
 
+    /// `⌥` 双击、三击：添加选区 `selection` 并设为主选区，与它重叠的选区（包括第一次单击添加的
+    /// 光标）并入其中。
+    pub fn add_selection(&mut self, selection: Selection) {
+        let (mut all, _) = self.selections();
+        all.push(selection);
+        let last = all.len() - 1;
+        self.set_selections(all, last);
+    }
+
     /// `⌥⌘↑` / `⌥⌘↓`：在最上面（`down` 为真时最下面）一个光标的上一行（下一行）同一显示列
     /// 添加光标，成为主选区。
     ///
@@ -994,15 +1003,22 @@ impl Document {
         (pieces.len() == count && count > 1).then_some(pieces)
     }
 
-    /// 返回覆盖 `selections` 所在各行的选区：从第一行行首到最后一行行尾。
+    /// 返回覆盖 `selections` 所在各行的选区：从第一行行首到最后一行行尾，最后一行是空行时到
+    /// 它的下一行行首。
     ///
-    /// 不能直接从最前一处选到最后一处：最后一个光标在行首时，按行操作会把那一行当作没选中。
+    /// 不能直接从最前一处选到最后一处：最后一个光标在行首时，按行操作会把那一行当作没选中。空行
+    /// 的行尾就是行首，同样不能作为终点。
     fn line_span(&self, selections: impl Iterator<Item = Selection>) -> Selection {
         let (first, last) = selections.fold((usize::MAX, 0), |(a, b), s| {
             let (first, last) = selected_lines(&self.text, s);
             (a.min(first), b.max(last))
         });
-        Selection::new(self.text.line_start(first), self.text.line_end(last))
+        let end = if self.text.line_len(last) == 0 && last + 1 < self.text.line_count() {
+            self.text.line_start(last + 1)
+        } else {
+            self.text.line_end(last)
+        };
+        Selection::new(self.text.line_start(first), end)
     }
 
     /// 返回各选区连续上下移动时保持的显示列，与 [`Self::selections`] 返回的全部选区一一

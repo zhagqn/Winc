@@ -1103,6 +1103,7 @@ impl App {
         self.leave_lsp();
         self.hits.plugin_page.clear();
         self.hits.page_images.clear();
+        self.hits.page_items.clear();
         self.hits.page_tables.clear();
         self.hide_window();
     }
@@ -1151,10 +1152,15 @@ impl App {
     /// 直接关闭 `ids` 对应的标签，不询问。
     pub(in crate::app) fn remove_tabs(&mut self, ids: &[DocumentId]) {
         let closed = self.take_tabs(ids, true);
-        for doc in &closed {
+        self.refresh_closed(&closed);
+    }
+
+    /// 文档 `closed` 不再在本窗口打开：右侧或某一侧跟随它们的差异和文件比较改用磁盘上的内容。
+    pub(in crate::app) fn refresh_closed(&mut self, closed: &[Document]) {
+        for doc in closed {
             self.refresh_closed_compare_side(doc);
         }
-        self.refresh_closed_diffs(&closed);
+        self.refresh_closed_diffs(closed);
     }
 
     /// 从窗口中去掉 `ids` 对应的标签，不询问，返回因此不再打开的文档。
@@ -1186,6 +1192,7 @@ impl App {
             self.drop_empty_pane();
             self.forget_closed_panes();
             self.lsp_documents_changed();
+            self.watch_document_dirs();
             if closing && self.editor.workspace.is_none() && self.editor.documents.is_empty() {
                 self.remember_session();
             }
@@ -1208,12 +1215,14 @@ impl App {
         if let Some(doc) = self.editor.close(index) {
             self.forget_preview_tab(doc.id);
             self.lsp_documents_changed();
+            self.watch_document_dirs();
             self.http.responses.remove(&doc.id);
             self.cancel_load(doc.id);
             self.forget_git_document(doc.id, doc.path.as_deref());
             self.preview.markdown.forget(doc.id);
             self.preview.latex.forget(doc.id);
             self.forget_plugin_page(doc.id);
+            self.refresh_closed(std::slice::from_ref(&doc));
         }
         if self.tabs.preview == Some(id) {
             self.tabs.preview = None;

@@ -338,6 +338,11 @@ impl ApplicationHandler<UserEvent> for App {
         }
         #[cfg(not(target_os = "macos"))]
         window.set_visible(true);
+        // X11 上有的窗口管理器忽略窗口显示之前的最大化请求，显示之后再请求一次。
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if frame.is_some_and(|(frame, _)| frame.maximized) {
+            window.set_maximized(true);
+        }
         if std::mem::take(&mut self.opening.fullscreen) {
             self.enter_fullscreen();
         }
@@ -690,6 +695,7 @@ impl App {
             self.withdraw_selection();
             // Vim 的历史与大写标记随之写入状态文件，进程意外中止时不丢失本次运行的内容。
             self.vim_persist();
+            self.window.session_due = true;
             self.hand_tree_drag_out();
             self.drop_drags();
         }
@@ -720,6 +726,12 @@ impl App {
             UserEvent::PluginFiles(ask, result) => self.plugin_files_picked(&ask, result),
             UserEvent::ProjectIconSaved(result) => self.project_icon_saved(result),
             UserEvent::BrowserOpened(result, dirty) => self.browser_opened(result, dirty),
+            UserEvent::TerminalLinkResolved(path, is_dir) => {
+                self.open_terminal_resolved(path, is_dir);
+            }
+            UserEvent::ProjectConfigReady(path, result) => {
+                self.project_config_ready(path, result);
+            }
             #[cfg(all(unix, not(target_os = "macos")))]
             UserEvent::PickFailed(kind, error) => self.pick_failed(kind, error.as_deref()),
             UserEvent::Searched => {
@@ -793,6 +805,9 @@ impl App {
             UserEvent::HexFetched => self.request_redraw(),
             UserEvent::Outline => self.poll_outline(),
             UserEvent::GitRollback(paths, to) => self.git_rollback(paths, to),
+            UserEvent::GitResolveConflicts(root, paths, side) => {
+                self.resolve_conflicts(root, paths, side);
+            }
             UserEvent::GitDiscardChecked(paths) => self.git_discard_checked(paths),
             UserEvent::GitSkip => {
                 self.run_branch_command(crate::app::input::context_menu::MenuCommand::GitSkip);
@@ -1134,6 +1149,7 @@ impl App {
         let copying = self.copy_tick(now);
         earliest(&mut wake, copying);
         earliest(&mut wake, self.code_tick(now));
+        earliest(&mut wake, self.picker_source_tick(now));
         if self.git_trust_due() {
             self.check_git_trust();
         }
@@ -1307,6 +1323,7 @@ impl App {
 
     /// 在事件循环结束前收尾：等待后台保存完成，停止格式化，补写同意退出后的修改，记录会话状态。
     pub(crate) fn prepare_exit(&mut self) {
+        self.overlays.picker.source = None;
         self.stop_code_plugins();
         self.wait_for_saves();
         self.cancel_all_formatting();

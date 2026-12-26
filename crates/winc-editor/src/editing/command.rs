@@ -281,6 +281,10 @@ impl Document {
             return;
         }
 
+        if command == Command::ToggleComment {
+            self.prepare_jsx_comment();
+        }
+
         // `Command::Duplicate` 的事务已包含全部选区。
         let whole = matches!(command, Command::Undo | Command::Redo | Command::Duplicate);
         if self.has_cursors() && !whole {
@@ -540,6 +544,17 @@ impl Document {
         }
     }
 
+    /// 切换行注释之前，把词法分析推进到最后一处选区的第一行。
+    ///
+    /// JSX 标签之间的注释写法由词法状态决定，前一次修改之后的各行可能尚未重新分析。
+    pub(crate) fn prepare_jsx_comment(&mut self) {
+        if matches!(self.highlighter.language().id, "javascript" | "tsx") {
+            let last = self.all_selections().map(|sel| sel.from()).max();
+            let line = self.text.line_of(last.unwrap_or(0));
+            self.highlighter.prepare(&self.text, line);
+        }
+    }
+
     /// 把编辑类命令转换为事务；命令没有产生修改时返回 `None`。`batch` 是一次命令的各个光标
     /// 共用的括号统计和推算行首状态的行数上限，只有一个光标时为 `None`。
     pub(crate) fn transaction(
@@ -567,6 +582,12 @@ impl Document {
             self.highlighter.comment_scope(text, sel, scan)
         } else {
             (Some(sel), language)
+        };
+        let code = match command {
+            Command::ToggleComment => (self.highlighter)
+                .jsx_comment_language(text.line_of(sel.from()))
+                .unwrap_or(code),
+            _ => code,
         };
         let options = EditOptions {
             tab_width,
@@ -716,9 +737,9 @@ fn insert(
         '(' => Some(')'),
         '[' => Some(']'),
         '{' => Some('}'),
-        // 单引号不是字符串定界符的语言（如 Rust），单引号多用于生命周期，不补全。
-        '\'' if !wrapping && !language.single_quote_string => None,
-        '`' if !wrapping && !language.backtick_string => None,
+        // Rust 生命周期、Markdown 英文撇号等易冲突的语言不自动补全单引号/反引号。
+        '\'' if !wrapping && !language.auto_pair_single_quote() => None,
+        '`' if !wrapping && !language.auto_pair_backtick() => None,
         // 紧跟在单词之后的引号多用作撇号（如 don't），不补全；紧跟在同种引号之后时通常是在
         // 输入连续引号（```、"""），同样不补全。
         '"' | '\'' | '`' => (wrapping || !follows_word_or_quote(prev, c)).then_some(c),
@@ -837,8 +858,10 @@ fn inside_empty_pair(
     match (open, close) {
         ('(', ')') | ('[', ']') | ('{', '}') => true,
         ('"', '"') => quotes_pair(text, open_at, open, language),
-        ('\'', '\'') => language.single_quote_string && quotes_pair(text, open_at, open, language),
-        ('`', '`') => language.backtick_string && quotes_pair(text, open_at, open, language),
+        ('\'', '\'') => {
+            language.auto_pair_single_quote() && quotes_pair(text, open_at, open, language)
+        }
+        ('`', '`') => language.auto_pair_backtick() && quotes_pair(text, open_at, open, language),
         pair => language.cjk_pairs && CJK_PAIRS.contains(&pair),
     }
 }

@@ -182,6 +182,10 @@ pub enum UserEvent {
     ),
     /// 后台启动浏览器的结果以及打开网页时是否有未保存的修改。
     BrowserOpened(std::io::Result<()>, bool),
+    /// 后台检查远端终端链接是否为目录的结果。
+    TerminalLinkResolved(PathBuf, bool),
+    /// 后台准备远端项目配置文件（`.winc/config.json`）的结果：成功时指示是否为新建，失败时为原因。
+    ProjectConfigReady(PathBuf, Result<bool, String>),
     /// 全局搜索产生了新结果，或已搜索完成。
     Searched,
     /// 快速打开的文件索引已建好。
@@ -428,6 +432,8 @@ pub enum UserEvent {
     GitCommit,
     /// 确认框中已确认的回滚：要回滚的文件和回滚的目标。
     GitRollback(Vec<PathBuf>, crate::app::git::commit::RollbackTo),
+    /// 确认框中已确认的冲突批量解决：仓库根目录、冲突文件列表和采用的一侧。
+    GitResolveConflicts(PathBuf, Vec<PathBuf>, winc_editor::git::ConflictSide),
     /// 确认框中已确认的恢复文件：仓库的根目录、版本和文件的路径。
     GitRestoreFile(PathBuf, String, PathBuf),
     /// 确认框中已确认的放弃勾上的更改：变更列表中的这些文件。
@@ -649,9 +655,10 @@ enum Drag {
         origin: (f32, f32),
         anchor: (usize, usize),
     },
-    /// `⌥` 拖动：添加一个选区；`origin` 是按下处的位置（字符偏移）。
+    /// `⌥` 拖动：添加一个选区，按 `unit` 扩展，`origin` 是按下时选中的范围（字符偏移）。
     AddSelect {
-        origin: usize,
+        unit: diff::SelectUnit,
+        origin: (usize, usize),
     },
     /// 在选中的文字上按下（见 `App::press_on_selection`）：`press` 是按下处的窗口坐标，`at` 是
     /// 没有拖动就松开时放置光标的位置（字符偏移），`moving` 表示已越过阈值、正在拖动文字。
@@ -679,6 +686,8 @@ enum Drag {
         doc: DocumentId,
         code: Option<u64>,
     },
+    /// 在插件页面的画布上按住按键，拖动可以离开画布。
+    PageCanvas,
     /// 拖动插件页面动画的进度条。
     PageScrub {
         doc: DocumentId,

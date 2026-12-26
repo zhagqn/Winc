@@ -15,6 +15,8 @@ pub enum MenuTarget {
     PageCopy(DocumentId, Option<u64>),
     /// 插件页面下拉菜单的标签、标识、打开时的选项和选中项。
     PageSelect(DocumentId, String, std::sync::Arc<[String]>, Option<u16>),
+    /// 点击插件的标注后弹出的菜单。
+    PluginNotes(std::sync::Arc<crate::app::plugins::code::NoteMenu>),
     /// 插件列表顶部的「添加插件」菜单。
     InstallPlugin,
     /// 插件列表顶部的分类筛选菜单。
@@ -183,6 +185,8 @@ pub enum MenuTarget {
     PluginOverflow,
     /// 标签栏最右端「⌄」弹出的标签列表。
     TabList,
+    /// 表格预览底栏左侧列表按钮弹出的全部工作表/数据表列表。
+    TableSheets,
     /// 编辑区有终端时标签栏的「+」弹出的菜单：新建文件、新建终端。
     NewTab,
     /// 右键点击标签栏「+」按钮：新建文件、打开文件/目录、最近打开的文件等。
