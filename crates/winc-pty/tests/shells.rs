@@ -268,6 +268,18 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
         &format!("home/.{name}rc"),
         "if [[ -n $TMUX ]]; then echo winc-ready; fi\n",
     );
+    let run_tmux = |args: &[&str]| {
+        let output = std::process::Command::new(&wrapper)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
     let start = || {
         let vars = env(
             &temp.home(),
@@ -280,6 +292,10 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
         );
         let mut shell = Shell::start(program, true, vars, &temp.0.join("shell"));
         shell.client.until_text("winc-ready");
+        assert_eq!(
+            run_tmux(&["show-options", "-t", "=winc-test:", "-v", "status"]),
+            b"off\n"
+        );
         shell
     };
     let _server = Server(&wrapper);
@@ -308,18 +324,10 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
     };
     drop(first.client.stdin.take());
     wait(&mut first.client);
-    let option = std::process::Command::new(&wrapper)
-        .args(["show-options", "-gv", "set-titles"])
-        .output()
-        .unwrap();
-    assert_eq!(option.stdout, b"off\n");
-    assert!(
-        std::process::Command::new(&wrapper)
-            .args(["set-option", "-t", "=winc-test:", "set-titles", "off"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    assert_eq!(run_tmux(&["show-options", "-gv", "set-titles"]), b"off\n");
+    assert_eq!(run_tmux(&["show-options", "-gv", "status"]), b"on\n");
+    run_tmux(&["set-option", "-t", "=winc-test:", "status", "on"]);
+    run_tmux(&["set-option", "-t", "=winc-test:", "set-titles", "off"]);
     let mut second = start();
     second.input("printf '\\033]2;restored\\007'\r");
     wait_title(&mut second, "restored");
