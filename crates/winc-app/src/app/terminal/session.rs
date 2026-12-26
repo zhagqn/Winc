@@ -20,6 +20,28 @@ impl App {
         &self,
         slots: &[(DocumentId, usize)],
     ) -> Option<TerminalSession> {
+        self.collect_terminal_session(slots, false)
+    }
+
+    pub(in crate::app) fn standalone_tmux_session(
+        &self,
+        slots: &[(DocumentId, usize)],
+    ) -> Option<TerminalSession> {
+        if !self.terminal_enabled()
+            || self.config.terminal_tmux != Some(true)
+            || self.config.terminal_restore_session == Some(false)
+        {
+            return None;
+        }
+        self.collect_terminal_session(slots, true)
+            .or_else(|| self.opening.standalone_terminal.clone())
+    }
+
+    fn collect_terminal_session(
+        &self,
+        slots: &[(DocumentId, usize)],
+        tmux_only: bool,
+    ) -> Option<TerminalSession> {
         let t = &self.terminal;
         // 运行配置的标签不恢复；拆分出的终端各记成一个标签。还没建出来的（面板保存时恢复的）
         // 也算，放进各自要去的那一栏。
@@ -28,7 +50,7 @@ impl App {
         let focused = t.tab().map(|tab| tab.id);
         for (at, column) in columns.iter_mut().enumerate() {
             let shells = (t.group_tabs(at).iter().flat_map(|tab| tab.split_order()))
-                .filter(|tab| tab.run.is_none());
+                .filter(|tab| tab.run.is_none() && (!tmux_only || tab.tmux_session.is_some()));
             for tab in shells {
                 if Some(tab.id) == focused {
                     active = Some((at, column.len()));
@@ -43,6 +65,10 @@ impl App {
             }
         }
         for (i, cwd) in t.want.iter().enumerate() {
+            let tmux_session = t.want_tmux_sessions.get(i).cloned().flatten();
+            if tmux_only && tmux_session.is_none() {
+                continue;
+            }
             let at = t.want_groups.get(i).copied().unwrap_or(t.group_at);
             if let Some(column) = columns.get_mut(at) {
                 column.push(SavedShell {
@@ -50,7 +76,7 @@ impl App {
                     name: t.want_names.get(i).cloned().unwrap_or_default(),
                     shell: t.want_shells.get(i).cloned().flatten(),
                     output: t.want_outputs.get(i).cloned().unwrap_or_default(),
-                    tmux_session: t.want_tmux_sessions.get(i).cloned().flatten(),
+                    tmux_session,
                 });
             }
         }
@@ -287,14 +313,17 @@ impl App {
     /// 后台还在读取目录的标签时不在这里恢复：终端随标签一起恢复（见 `App::poll_prepared_tabs`），
     /// 否则编辑区里的终端标签会建两次。面板直接到位，没有打开动画；测量启动时间时不恢复。
     pub(in crate::app) fn restore_terminal_for_window(&mut self) {
+        let standalone = self.opening.standalone_terminal.take();
         if self.frame.bench.silent() || self.restoring_tabs() {
             return;
         }
         let session = self.current_session();
-        if let Some(terminal) = session
-            .as_ref()
-            .and_then(|session| session.terminal.clone())
-        {
+        let terminal = if self.session_path().is_none() {
+            standalone.filter(|_| self.config.terminal_tmux == Some(true))
+        } else {
+            session.and_then(|session| session.terminal.clone())
+        };
+        if let Some(terminal) = terminal {
             let aux = session.and_then(|session| session.aux.clone());
             self.restore_terminal(&terminal);
             if aux.is_some() {

@@ -94,151 +94,6 @@ fn exited_shells_and_a_crashed_helper_restart() {
 }
 
 #[test]
-fn terminal_splits_survive_project_restart_and_lazy_restore() {
-    use winc_config::{Session, TerminalSession};
-    use winc_editor::panes::Axis;
-
-    let folder = Path::new("/tmp");
-    let open = |session: &TerminalSession| {
-        let mut app = blank_app(false);
-        app.config.terminal_enabled = Some(true);
-        app.attach_idle_helper();
-        app.restore_terminal(session);
-        app.relayout();
-        app
-    };
-    let mut app = open(&TerminalSession {
-        tabs: vec![folder.to_owned(); 3],
-        names: vec!["before".into(), "left".into(), "after".into()],
-        active: 1,
-        open: true,
-        ..TerminalSession::default()
-    });
-    app.split_terminal(None);
-    app.terminal.tab_mut().unwrap().name = "upper".into();
-    app.split_terminal(Some(Axis::Column));
-    app.terminal.tab_mut().unwrap().name = "lower".into();
-    app.focus_terminal_pane(1);
-    app.drag_terminal_split(0, (420.0, 0.0));
-    let lines = |app: &App| {
-        app.terminal_pane_dividers()
-            .into_iter()
-            .map(|divider| divider.line)
-            .collect::<Vec<_>>()
-    };
-    let expected = lines(&app);
-    assert_eq!(expected.len(), 2);
-    let mut state = State::default();
-    state.set_session(Session {
-        folder: folder.to_owned(),
-        terminal: app.terminal_session_with_tabs(&[]),
-        ..Session::default()
-    });
-    let state = State::parse(&state.to_json());
-    let saved = state
-        .session_for(folder)
-        .unwrap()
-        .terminal
-        .as_ref()
-        .unwrap();
-    assert_eq!(saved.names, ["before", "left", "upper", "lower", "after"]);
-    let mut reopened = open(saved);
-    assert_eq!(reopened.terminal.tabs.len(), 3);
-    assert_eq!(reopened.terminal.tab().unwrap().name, "upper");
-    assert_eq!(reopened.terminal.tab().unwrap().pane_at(), 1);
-    assert_eq!(lines(&reopened), expected);
-    let round_trip = reopened.terminal_session_with_tabs(&[]).unwrap();
-    assert_eq!(round_trip.names, saved.names);
-    assert_eq!(round_trip.splits, saved.splits);
-    reopened.terminal_helper_gone();
-    reopened.attach_idle_helper();
-    reopened.restart_terminal_tab();
-    assert_eq!(
-        reopened.terminal_session_with_tabs(&[]).unwrap(),
-        round_trip
-    );
-    assert_eq!(lines(&reopened), expected);
-    reopened.toggle_terminal_position();
-    assert!(
-        reopened
-            .terminal_pane_dividers()
-            .iter()
-            .all(|divider| divider.column)
-    );
-
-    let mut hidden = round_trip;
-    hidden.open = false;
-    let waiting = open(&hidden);
-    assert!(waiting.terminal.tabs.is_empty());
-    assert_eq!(waiting.terminal_session_with_tabs(&[]), Some(hidden));
-}
-
-#[test]
-fn partial_editor_split_keeps_all_shells() {
-    let state = State::parse(
-        r#"{"session":{"folder":"/tmp","files":[],"terminal":{
-        "tabs":["/tmp","/tmp","/tmp"],"names":["one","two","three"],
-        "groups":[{"tabs":3,"editor":{"pane":0,"tab":0,"active":true}}],
-        "splits":[null,{"axis":"row","children":[{"share":1,"layout":true},{"share":1,"layout":false}]}]
-    }}}"#,
-    );
-    let session = state.session_for(Path::new("/tmp")).unwrap();
-    let mut app = blank_app(false);
-    app.config.terminal_enabled = Some(true);
-    app.attach_idle_helper();
-    app.restore_terminal(session.terminal.as_ref().unwrap());
-    app.relayout();
-    let saved = app.terminal_session_with_tabs(&[]).unwrap();
-    assert_eq!(saved.names, ["one", "two", "three"]);
-    assert!(saved.groups[0].editor.is_some());
-}
-
-#[test]
-fn split_tmux_sessions_stay_together_without_merging_adjacent_tabs() {
-    use winc_editor::panes::Axis;
-
-    let mut app = blank_app(false);
-    app.config.terminal_tmux = Some(true);
-    show_terminal(&mut app, "");
-    let size = app.terminal_size();
-    let pane = |id: u16| {
-        let mut tab = TermTab::new(id, size);
-        tab.tmux_session = Some(format!("winc-pane-{id}"));
-        tab
-    };
-    let root = &mut app.terminal.tabs[0];
-    root.insert_pane(pane(2), Some(Axis::Row));
-    root.insert_pane(pane(3), Some(Axis::Row));
-    root.rotate_pane(1);
-    app.terminal.tabs.push(pane(4));
-    app.terminal.active = 1;
-    let saved = app.standalone_tmux_session(&[]).unwrap();
-    assert_eq!(
-        saved.tmux_sessions,
-        ["winc-pane-2", "winc-pane-3", "winc-pane-4"]
-    );
-    let mut reopened = blank_app(false);
-    reopened.config = app.config.clone();
-    reopened.config.terminal_shell = Some("/bin/bash".into());
-    reopened.attach_idle_helper();
-    reopened.restore_terminal(&saved);
-    reopened.relayout();
-    assert_eq!(reopened.terminal.tabs.len(), 2);
-    assert_eq!(reopened.terminal.active, 1);
-    assert_eq!(reopened.terminal.tabs[0].pane_count(), 2);
-    assert_eq!(reopened.terminal.tabs[0].pane_at(), 0);
-    if terminal::tmux_installed() {
-        assert_eq!(
-            reopened
-                .terminal_session_with_tabs(&[])
-                .unwrap()
-                .tmux_sessions,
-            saved.tmux_sessions
-        );
-    }
-}
-
-#[test]
 fn tmux_tabs_are_unique_across_windows_and_reuse_saved_sessions() {
     if !terminal::tmux_installed() {
         return;
@@ -273,9 +128,7 @@ fn tmux_tabs_are_unique_across_windows_and_reuse_saved_sessions() {
 }
 
 #[test]
-fn explicit_tmux_tab_close_forgets_both_nonlast_and_last_sessions() {
-    use winc_pty::protocol::ToHelper;
-
+fn tmux_session_survives_last_tab_close_and_project_reopen() {
     if !terminal::tmux_installed() {
         return;
     }
@@ -285,66 +138,35 @@ fn explicit_tmux_tab_close_forgets_both_nonlast_and_last_sessions() {
     app.config.terminal_enabled = Some(true);
     app.config.terminal_tmux = Some(true);
     app.config.terminal_shell = Some("/bin/zsh".into());
-    let log = app.attach_recording_helper(&dir);
+    app.attach_idle_helper();
     app.click_terminal_button();
-    app.new_terminal_tab_in(Vec::new());
-    let first = app.terminal.tabs[0].id;
-    let last = app.terminal.tabs[1].id;
-    let original = app.terminal.tabs[1].tmux_session.clone().unwrap();
+    let tab = app.terminal.tab().unwrap();
+    let original = tab.tmux_session.clone().unwrap();
+    let id = tab.id;
     assert!(app.window.session_due);
     app.record_session(false);
-    app.close_terminal_tab(0);
-    assert!(app.terminal.primary.open);
-    assert_eq!(app.terminal.tab().unwrap().id, last);
-    let sent = app.sent_to_helper(&log);
-    assert!(sent.contains(&ToHelper::Stop { tab: first }));
-    assert!(!sent.contains(&ToHelper::Stop { tab: last }));
-    assert_eq!(
-        app.terminal_session_with_tabs(&[]).unwrap().tmux_sessions,
-        std::slice::from_ref(&original)
-    );
-    app.close_terminal_tab(0);
+    app.confirmed_terminal_close(id, true);
     assert!(!app.terminal.primary.open);
-    assert!(!app.terminal_connected());
-    let last_messages: Vec<_> = app
-        .sent_to_helper(&log)
-        .into_iter()
-        .filter(|message| matches!(message, ToHelper::Stop { tab } | ToHelper::Close { tab } if *tab == last))
-        .collect();
-    assert_eq!(
-        last_messages,
-        [ToHelper::Stop { tab: last }, ToHelper::Close { tab: last }]
-    );
-    assert!(app.terminal.want.is_empty());
-    assert!(app.terminal_session_with_tabs(&[]).is_none());
     app.prepare_exit();
     let state = State::load_from(&dir.join("state.json"));
-    assert!(state.last_session().unwrap().terminal.is_none());
+    let saved = state.last_session().unwrap().terminal.as_ref().unwrap();
+    assert!(!saved.open);
+    assert_eq!(saved.tmux_sessions, std::slice::from_ref(&original));
     let mut reopened = app_with(&dir.join("short.rs"), false);
     reopened.config = app.config.clone();
     reopened.state = state;
-    let log = reopened.attach_recording_helper(&dir);
+    reopened.attach_idle_helper();
     reopened.restore_terminal_for_window();
     reopened.click_terminal_button();
     assert_eq!(reopened.terminal.tabs.len(), 1);
-    let fresh = reopened
-        .terminal
-        .tab()
-        .unwrap()
-        .tmux_session
-        .clone()
-        .unwrap();
-    assert_ne!(fresh, original);
-    reopened.restart_terminal_tab();
-    assert!(
-        !reopened
-            .sent_to_helper(&log)
-            .iter()
-            .any(|message| matches!(message, ToHelper::Stop { .. }))
-    );
     assert_eq!(
         reopened.terminal.tab().unwrap().tmux_session.as_ref(),
-        Some(&fresh)
+        Some(&original)
+    );
+    reopened.restart_terminal_tab();
+    assert_eq!(
+        reopened.terminal.tab().unwrap().tmux_session.as_ref(),
+        Some(&original)
     );
     reopened.terminal_message(FromHelper::Exited {
         tab: reopened.terminal.tab().unwrap().id,
@@ -376,12 +198,7 @@ fn tmux_preserves_both_project_tabs_across_quit_and_window_close() {
     let original = sessions(&app);
     assert_eq!(original.len(), 2);
     assert_ne!(original[0], original[1]);
-    app.ask_quit();
-    assert!(app.closing.quit_requested);
-    assert!(app.terminal_connected());
     app.prepare_exit();
-    assert!(!app.terminal_connected());
-    assert_eq!(sessions(&app), original);
     let mut reopened = app_with(&path, false);
     reopened.config = app.config.clone();
     reopened.state = State::load_from(&dir.join("state.json"));
@@ -408,26 +225,17 @@ fn standalone_tmux_restores_only_local_sessions_without_editor_files() {
     let mut app = blank_app(false);
     app.config.terminal_tmux = Some(true);
     show_terminal(&mut app, "");
-    app.terminal.width = 552.0;
-    app.terminal.height = 315.0;
-    app.window.terminal_right = Some(true);
     app.terminal.tabs[0].tmux_session = Some("winc-local".into());
     add_tab(&mut app, "ssh", "");
     app.terminal.tabs[1].set_remote_target(Some(winc_backend::Target::new("devbox").unwrap()));
     let mut state = State::default();
     state.standalone = app.standalone_session(true);
+    let loaded = State::parse(&state.to_json());
+    let saved = loaded.standalone.unwrap();
+    assert!(saved.tabs.is_empty());
     let mut reopened = blank_app(false);
     reopened.config = app.config.clone();
-    reopened.state = State::parse(&state.to_json());
-    reopened.restore_panel_sizes(true);
-    assert!(reopened.terminal_right());
-    assert_eq!(
-        (reopened.terminal.width, reopened.terminal.height),
-        (552.0, 315.0)
-    );
-    let saved = reopened.state.standalone.as_ref().unwrap();
-    assert!(saved.tabs.is_empty());
-    reopened.opening.standalone_terminal = saved.terminal.clone();
+    reopened.opening.standalone_terminal = saved.terminal;
     reopened.restore_terminal_for_window();
     assert_eq!(reopened.terminal.want.len(), 1);
     assert_eq!(

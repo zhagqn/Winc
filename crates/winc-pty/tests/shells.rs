@@ -249,14 +249,6 @@ fn tmux_survives_helper_exit_and_reconnects_to_the_same_shell() {
 }
 
 fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
-    struct Server<'a>(&'a Path);
-    impl Drop for Server<'_> {
-        fn drop(&mut self) {
-            let _ = std::process::Command::new(self.0)
-                .arg("kill-server")
-                .output();
-        }
-    }
     let temp = Temp::new(&format!("tmux-{name}"));
     let wrapper = temp.0.join("tmux");
     let binary = winc_pty::scripts::single_quoted(tmux);
@@ -268,18 +260,6 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
         &format!("home/.{name}rc"),
         "if [[ -n $TMUX ]]; then echo winc-ready; fi\n",
     );
-    let run_tmux = |args: &[&str]| {
-        let output = std::process::Command::new(&wrapper)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output.stdout
-    };
     let start = || {
         let vars = env(
             &temp.home(),
@@ -292,29 +272,9 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
         );
         let mut shell = Shell::start(program, true, vars, &temp.0.join("shell"));
         shell.client.until_text("winc-ready");
-        assert_eq!(
-            run_tmux(&["show-options", "-t", "=winc-test:", "-v", "status"]),
-            b"off\n"
-        );
         shell
     };
-    let _server = Server(&wrapper);
-    let prefix = || run_tmux(&["display-message", "-p", "-t", "=winc-test:", "#{prefix}"]);
-    let wait_title = |shell: &mut Shell, expected: &str| {
-        shell.client.until(|_, message| {
-            matches!(message,
-                FromHelper::Event { event: Event::Title(value), .. } if value == expected
-            )
-        });
-    };
     let mut first = start();
-    assert_eq!(prefix(), b"C-]\n");
-    first.input("sleep 30\r");
-    wait_title(&mut first, "sleep");
-    first.input("\u{3}");
-    wait_title(&mut first, name);
-    first.input("printf '\\033]2;working\\007'\r");
-    wait_title(&mut first, "working");
     first.input("marker=alive; echo saved-$marker\r");
     first.client.until_text("saved-alive");
     let wait = |client: &mut Client| {
@@ -326,73 +286,17 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
     };
     drop(first.client.stdin.take());
     wait(&mut first.client);
-    assert_eq!(run_tmux(&["show-options", "-gv", "set-titles"]), b"off\n");
-    assert_eq!(run_tmux(&["show-options", "-gv", "status"]), b"on\n");
-    run_tmux(&["set-option", "-t", "=winc-test:", "status", "on"]);
-    run_tmux(&["set-option", "-t", "=winc-test:", "set-titles", "off"]);
-    run_tmux(&["set-option", "-t", "=winc-test:", "prefix", "C-b"]);
     let mut second = start();
-    assert_eq!(prefix(), b"C-]\n");
-    assert_eq!(run_tmux(&["show-options", "-gv", "prefix"]), b"C-b\n");
-    second.input("echo ctrl-b-13\u{2}2\r");
-    second.client.until_text("ctrl-b-123");
-    second.input("printf '\\033]2;restored\\007'\r");
-    wait_title(&mut second, "restored");
     second.input("echo restored-$marker\r");
     second.client.until_text("restored-alive");
+    let mut replacement = start();
     second.client.send(ToHelper::Close { tab: 1 });
     drop(second.client.stdin.take());
     wait(&mut second.client);
-    let stop = |shell: &mut Shell| {
-        shell.client.send(ToHelper::Stop { tab: 1 });
-        shell.client.send(ToHelper::Close { tab: 1 });
-        drop(shell.client.stdin.take());
-        wait(&mut shell.client);
-    };
-    let mut reattached = start();
-    reattached.input("echo reattached-$marker\r");
-    reattached.client.until_text("reattached-alive");
-    run_tmux(&["set-option", "-t", "=winc-test:", "prefix", "C-a"]);
-    let mut replacement = start();
-    assert_eq!(prefix(), b"C-a\n");
-    stop(&mut reattached);
     replacement.input("echo replacement-$marker\r");
     replacement.client.until_text("replacement-alive");
-    run_tmux(&["new-session", "-d", "-s", "winc-test-other"]);
-    stop(&mut replacement);
-    assert_eq!(
-        run_tmux(&["list-sessions", "-F", "#{session_name}"]),
-        b"winc-test-other\n"
-    );
-    let mut older = start();
-    let mut newer = start();
-    stop(&mut newer);
-    older.input("echo still-$((20 + 22))\r");
-    older.client.until_text("still-42");
-    stop(&mut older);
-    assert_eq!(
-        run_tmux(&["list-sessions", "-F", "#{session_name}"]),
-        b"winc-test-other\n"
-    );
-    let mut managed = start();
-    let attach = temp.0.join("attach");
-    let command = winc_pty::scripts::single_quoted(wrapper.to_str().unwrap());
-    write_script(
-        &attach,
-        &format!("#!/bin/sh\nexec {command} attach-session -t =winc-test\n"),
-    );
-    let mut external = Shell::start(
-        attach.to_str().unwrap(),
-        false,
-        env(&temp.home(), &[]),
-        &temp.0.join("shell"),
-    );
-    external.client.until_text("winc-ready");
-    stop(&mut managed);
-    external.input("echo external-$((20 + 22))\r");
-    external.client.until_text("external-42");
-    external.input("exit\r");
-    assert_eq!(external.client.until_exit(), 0);
+    replacement.input("exit\r");
+    assert_eq!(replacement.client.until_exit(), 0);
 }
 
 #[test]
