@@ -1,0 +1,370 @@
+{
+  "files": [
+    {
+      "path": ".claude/CLAUDE.md",
+      "sha256": "354ac510cbde8f38969e9e9bb1b9ed1a0bacd3551b4e3fcd58d219ffb0c89b7e",
+      "type": "file"
+    },
+    {
+      "path": ".claude/commands/audit.md",
+      "sha256": "b28f31fa9d376139911de84c7e4c56e3ffe1c11e5a6e18939ed2f7a06f8e91f4",
+      "type": "file"
+    },
+    {
+      "path": ".claude/commands/brain.md",
+      "sha256": "fb8a9d5c3fda4b53e723bc7b42d3a6f7828061a8c31de786579b44388941db1c",
+      "type": "file"
+    },
+    {
+      "path": ".claude/commands/case.md",
+      "sha256": "d9a15cf8ca5d76690a1405ad90e1d8d46f16b07bea76018b8e5ea63df5213fd0",
+      "type": "file"
+    },
+    {
+      "path": ".claude/commands/commit.md",
+      "sha256": "55a512acd948d8b9ff5af2d3d46801811bc571202088a3d668c726a59e57395a",
+      "type": "file"
+    },
+    {
+      "path": ".claude/commands/exec.md",
+      "sha256": "3465c18d5121c18a33eb78f06c85babec7f8c6ece207dcd4f2190b4c998d27b3",
+      "type": "file"
+    },
+    {
+      "path": ".claude/commands/spec.md",
+      "sha256": "9d179c0cc85501474010b6e4bdd44fee40513c88c912efcb5f44c4dfb99d65d7",
+      "type": "file"
+    },
+    {
+      "path": ".claude/skills/anydoc/SKILL.md",
+      "sha256": "2aecb3c655fdff089b48e229e12a318a11bf668b6f84139e5c3cf3b73ffb6481",
+      "type": "file"
+    },
+    {
+      "path": ".claude/skills/research/SKILL.md",
+      "sha256": "cffe16b0922c249666049bfe1a931b9fa534ce686a3746be67b083d2da93805b",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/anydoc/SKILL.md",
+      "sha256": "2aecb3c655fdff089b48e229e12a318a11bf668b6f84139e5c3cf3b73ffb6481",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/audit/SKILL.md",
+      "sha256": "9dd0177bc512f44747a24d00c94dfbaed77d719622229c9c44bd6510d6c45395",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/brain/SKILL.md",
+      "sha256": "f89a10da4e19a55a69b2976de118428c9ebad3f705c7509c6e622ae53eb0f0e9",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/case/SKILL.md",
+      "sha256": "713af9647c7a2a7ac07313ffdb5e05d1fae4664ad126cee440537edc8ff532b6",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/commit/SKILL.md",
+      "sha256": "43b3c0eb6b93c0a11eaba4b908efd2afee5b31859a81f72ece6d3119c0b1dd86",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/exec/SKILL.md",
+      "sha256": "c2f89dd4501ba551c951ba15b0c8fddd37140360be0845c1864ae4f75aaa2ce3",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/research/SKILL.md",
+      "sha256": "cffe16b0922c249666049bfe1a931b9fa534ce686a3746be67b083d2da93805b",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/research/agents/openai.yaml",
+      "sha256": "2f7ba87a12a656054835d208a5dc670a171243a59ba2c8c61132a41559906e00",
+      "type": "file"
+    },
+    {
+      "path": ".codex/skills/spec/SKILL.md",
+      "sha256": "418e9122138f535c49716ecaa91f7304cb57f9c65d511358a3f44578303a2de2",
+      "type": "file"
+    },
+    {
+      "path": ".cursor/rules/agentwork-bootstrap.mdc",
+      "sha256": "8fb94c8062140de23a9109f0b12070b37abf7b811bd9d9543245b0ae8eeee77e",
+      "type": "file"
+    },
+    {
+      "path": ".cursor/rules/anydoc.mdc",
+      "sha256": "ed389d6ad67400eed36943ae1337dcd45403a350984c89abf422755d321b716d",
+      "type": "file"
+    },
+    {
+      "path": ".cursor/rules/research.mdc",
+      "sha256": "32356bde2a1c80c198d162aaa2d32290bbfd79a6bb9742663f84c9e208a909e2",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/anydoc/SKILL.md",
+      "sha256": "3ea86045c0344a4c707e29ef253ffe527d44d662554baae42223a25ca370d309",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/audit/SKILL.md",
+      "sha256": "fe2cb79b1d769a6eed9845929d6fdb254cad45c2a35dcf625c703be8e0ffb8fd",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/brain/SKILL.md",
+      "sha256": "c28da498b359d65130f0a769b6d335b37aaafe6f37bc40acb8fa3f67550f4de3",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/case/SKILL.md",
+      "sha256": "20e5eba469f3a2745b32e8f486059fb3afecdf9c7038ec35947b7da3c91daebd",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/commit/SKILL.md",
+      "sha256": "5e350bb65b1721e8a81ce068e46ea31effe05c6b029e383cc54909129c617210",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/exec/SKILL.md",
+      "sha256": "288d951e0b35f3dfcbea2760f4122d4db7068578e5655c73a7f72226a492f8f5",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/research/SKILL.md",
+      "sha256": "798362928fc9a836c2501008108f529a34df7ebdeccb401d69bc99dbb81dbfc0",
+      "type": "file"
+    },
+    {
+      "path": ".dsh/skills/spec/SKILL.md",
+      "sha256": "ee8dee335b1271b9c701e3a903fdbc8c94bd8f9a5db3fba4dc640b9f8e138187",
+      "type": "file"
+    },
+    {
+      "path": ".opencode/.gitignore",
+      "sha256": "ab65cf6a2d0a180cbfd763d8ec3f31ace77801cb7b385c5f8ef369b9a9e1b203",
+      "type": "file"
+    },
+    {
+      "path": ".opencode/commands/audit.md",
+      "sha256": "bd4894ef8b5c95722f2bc4da1024e45ff787f6e350b3361aebe19878d6deee86",
+      "type": "file"
+    },
+    {
+      "path": ".opencode/commands/brain.md",
+      "sha256": "75be7ee5335d1c25587f7e8a3ece3b6f80a06b21fa57aa9a7ca4b7ec05e22e5e",
+      "type": "file"
+    },
+    {
+      "path": ".opencode/commands/case.md",
+      "sha256": "9173b5b651b09ebe8c12926a613c8e7f90522ae13b90a6ac8fb2ebe3cc9603c6",
+      "type": "file"
+    },
+    {
+      "path": ".opencode/commands/commit.md",
+      "sha256": "02a09968c7f326279fb378f5fab7deed802dc346f24fc77ea5214c70564e3105",
+      "type": "file"
+    },
+    {
+      "path": ".opencode/commands/exec.md",
+      "sha256": "011bbcaf80390f9a94a69a006fc05e42f4753ae9849fe5bbae2ddd71875a2470",
+      "type": "file"
+    },
+    {
+      "path": ".opencode/commands/spec.md",
+      "sha256": "ac7978f5d00e10765bf7f1654d18b553d0012af176829b11e6cffe10a11ac5ba",
+      "type": "file"
+    },
+    {
+      "path": ".pi/prompts/audit.md",
+      "sha256": "123670abeb704e1acff3d9c1c06bf8c939d6c4b7fd990f7c07ef6bdaec2df823",
+      "type": "file"
+    },
+    {
+      "path": ".pi/prompts/brain.md",
+      "sha256": "42518b13a1cbe6fe1b765914e74025666c52b80806d6c648d120a612393afcba",
+      "type": "file"
+    },
+    {
+      "path": ".pi/prompts/case.md",
+      "sha256": "e0c9bc887cc35c585675e12a3f58a0e7f3bc16ffa534318c2c69fe85f091c2a2",
+      "type": "file"
+    },
+    {
+      "path": ".pi/prompts/commit.md",
+      "sha256": "fac2fafedf7b44f52aa0f5ab59321ecb531bdc72cca0c6203853209188ed94f4",
+      "type": "file"
+    },
+    {
+      "path": ".pi/prompts/exec.md",
+      "sha256": "ce5a09410f31a2b94de5559636ba2bcd115f09708cc669763ff326463ecf630b",
+      "type": "file"
+    },
+    {
+      "path": ".pi/prompts/spec.md",
+      "sha256": "2a0ac94d6f114c774179ac8d4478a21746d8ecd5a75364d2cf18803bb91629e6",
+      "type": "file"
+    },
+    {
+      "path": ".pi/skills/anydoc/SKILL.md",
+      "sha256": "2aecb3c655fdff089b48e229e12a318a11bf668b6f84139e5c3cf3b73ffb6481",
+      "type": "file"
+    },
+    {
+      "path": ".pi/skills/research/SKILL.md",
+      "sha256": "106c70e202393f7b8200a003c2cc377bb33fed7f9272549839b05676aef6def2",
+      "type": "file"
+    },
+    {
+      "path": ".shared/INDEX.md",
+      "sha256": "3c6a9d2a78eb9a1a800990fac55445e8542831cb026dd9c1dd301334158af368",
+      "type": "file"
+    },
+    {
+      "path": ".shared/commands/audit.md",
+      "sha256": "0ad456bf1e0a04265d40636698381d7af66d4d78d477c1d9c5e93d8c9c83f3ba",
+      "type": "file"
+    },
+    {
+      "path": ".shared/commands/brain.md",
+      "sha256": "273542f2936516578ee0c763d7175862cb81cc2e28552f554e1cd629fcd36ebd",
+      "type": "file"
+    },
+    {
+      "path": ".shared/commands/case.md",
+      "sha256": "310cf1013eb6d23563a3b3fb3a7ee7a4d928f5187fc3d339a4d48ab37c2044f0",
+      "type": "file"
+    },
+    {
+      "path": ".shared/commands/commit.md",
+      "sha256": "55f3712185f69770252a25f388c1f3b169c599c0bf65580c2d617dc0e5d0fdf9",
+      "type": "file"
+    },
+    {
+      "path": ".shared/commands/exec.md",
+      "sha256": "8116639a8440bb7e5b8cb31aa9108e18eb72fe29b88649a3344f1cecd5766705",
+      "type": "file"
+    },
+    {
+      "path": ".shared/commands/spec.md",
+      "sha256": "267282880d0c772689b7ef4563946bf937f410b59f95ea243ae4c0a29dd54ba6",
+      "type": "file"
+    },
+    {
+      "path": ".shared/constraints/coding-style.md",
+      "sha256": "2e13d9fd3943d3ec0ff6f51c3222d836cc52eda8a0d892e1b2d993c141afe1cb",
+      "type": "file"
+    },
+    {
+      "path": ".shared/constraints/destructive-operations.md",
+      "sha256": "62df872bce25d6dda39310a08bff4016da0c7e847101087f5764a212eca4c268",
+      "type": "file"
+    },
+    {
+      "path": ".shared/constraints/frontend-design.md",
+      "sha256": "be08158b8ff176cc979e38a2dd3b5b8b2f81d952e447c5ed06f4c08f428fa173",
+      "type": "file"
+    },
+    {
+      "path": ".shared/constraints/placeholder-naming.md",
+      "sha256": "d633c93b9d2592f0a72bdda68e1d7b59a909a22b3c3f24c18ed82de093285bd0",
+      "type": "file"
+    },
+    {
+      "path": ".shared/patterns/case-workflow.md",
+      "sha256": "2837a603be2cf9d96f71136817a01469ecd53862ee9052e825d89572c8b11eb3",
+      "type": "file"
+    },
+    {
+      "path": ".shared/patterns/design-reference.md",
+      "sha256": "7b09877b80604e06b5cad4a2fc6a5a368db1133bf2e83cd55dba540e24e288bb",
+      "type": "file"
+    },
+    {
+      "path": ".shared/patterns/platform-adapter.md",
+      "sha256": "c4179834a75ec3159c71c2ddb5f8c0adb632163c254507d47ee48321066a3963",
+      "type": "file"
+    },
+    {
+      "path": ".shared/patterns/project-management.md",
+      "sha256": "be9ad0825f432d363f4e3c100e64f99af121e3574e7e3aa9dbdf88377387580f",
+      "type": "file"
+    },
+    {
+      "path": ".shared/patterns/semantic-navigation.md",
+      "sha256": "576a968ebe6043202a74b8547a98b091cdebf21d3d6c87014d459c391e7bc14b",
+      "type": "file"
+    },
+    {
+      "path": ".shared/patterns/subagent-workflow.md",
+      "sha256": "85cec8fb2c4a023f6457561e672111be1fb931b38a601761c5bbbcf1ee43d5f8",
+      "type": "file"
+    },
+    {
+      "path": ".shared/scripts/README.md",
+      "sha256": "d71630b62c52cb803a0b61d7c2b33c7693c46f0cc626d8fd6ca22a8a84492f73",
+      "type": "file"
+    },
+    {
+      "path": ".shared/scripts/agentwork-check.py",
+      "sha256": "092d99adcb4dfae42fc3d0a214615f7dc39aaed53907363b4ac7653368531f01",
+      "type": "file"
+    },
+    {
+      "path": ".shared/scripts/case-audit.sh",
+      "sha256": "bac208d19cafdeb319e6980bde856f56f94610296f91bbfb085e710e520fc077",
+      "type": "file"
+    },
+    {
+      "path": ".shared/scripts/command-preview.sh",
+      "sha256": "4673dbe8b38be9ddd878714849a916f3dfffed539933ad565ca774ec972aec88",
+      "type": "file"
+    },
+    {
+      "path": ".shared/skills/anydoc/SKILL.md",
+      "sha256": "2aecb3c655fdff089b48e229e12a318a11bf668b6f84139e5c3cf3b73ffb6481",
+      "type": "file"
+    },
+    {
+      "path": ".shared/skills/research/SKILL.md",
+      "sha256": "233a3b76f422ff5740209ef2fbea7364cd643aebfbb67b71b4a95baf813a44e8",
+      "type": "file"
+    },
+    {
+      "path": ".shared/templates/audit.md",
+      "sha256": "2b8cf9e699308ad896ae12e61907332b2bf2e806ee7d2c6876e98127c75bbfb2",
+      "type": "file"
+    },
+    {
+      "path": ".shared/templates/brain.md",
+      "sha256": "6e09da0aa2b1fa50f21a27a5737da7fdc841bf4ad7038ed27ccc69bc9b663b04",
+      "type": "file"
+    },
+    {
+      "path": ".shared/templates/case.md",
+      "sha256": "c1ec993a475e4a1ca76db9aa6b29ea418a70083e6f6920fe739bfd37b18ae1c6",
+      "type": "file"
+    },
+    {
+      "path": ".shared/templates/project.md",
+      "sha256": "ce1ab9294aa3f76a889fd0a4373e6aaa9ce1ffdd61cd88b5ac5d0fb96d16c17d",
+      "type": "file"
+    },
+    {
+      "path": ".shared/templates/spec.md",
+      "sha256": "5097c2e2da22fca74ce6793a8ae55b502c1797edb4365f24bd71722a8bc83153",
+      "type": "file"
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "e16692963fab994d7a82ed1b58f4729d6638d2f762cd12cd271b30ccf209bba5",
+      "type": "file"
+    }
+  ],
+  "schema_version": 1
+}
