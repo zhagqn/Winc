@@ -723,6 +723,7 @@ impl Helper {
                 let mut term = self.terminal(size, scrollback, banner, (replay, repaints), nonce);
                 #[cfg(windows)]
                 term.set_msys(msys);
+                #[cfg(unix)]
                 let tmux = (lookup(&env, b"WINC_TMUX") == Some(b"1"))
                     .then_some(())
                     .map(|_| TmuxSession {
@@ -731,7 +732,10 @@ impl Helper {
                             .unwrap_or(b"winc")
                             .to_vec(),
                     });
+                #[cfg(unix)]
                 let tab = Tab::new(term, Some(pty), !banner.is_empty(), record, tmux);
+                #[cfg(windows)]
+                let tab = Tab::new(term, Some(pty), !banner.is_empty(), record);
                 self.tabs.insert(id, tab);
                 self.spawned = true;
             }
