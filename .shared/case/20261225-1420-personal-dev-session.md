@@ -1,164 +1,106 @@
 # Case: personal-dev-session
 
 > 创建: 2026-12-25 14:20
-> 简述: 记录本会话中 Winc 的 upstream 同步、窗口级布局二开、个人发布流程、agentwork 接入和可选本机 tmux 模式。
+> 简述: Winc 个人分支维护与手动上游合并接力。2026-12-26 仅审查计划并预演，尚未合并；下次由用户主动加载并明确授权执行。
 
 ## 任务列表（按优先级）
-- [x] T1 同步 `upstream/dev` 并保留本地二开 | 覆盖: D1 | 依赖: 无 | 完成: 已合并上游基线，并将官方同步改动按应用/编辑器与平台/工具链两批提交 | 验证: 合并历史、冲突标记和关键本地实现核对通过
-- [x] T2 完成个人 Release 与自动更新工作流 | 覆盖: D2 | 依赖: T1 | 完成: 记录个人版本号、GitHub Release workflow、安装包签名/公证入口和更新 feed 规则；修复 macOS Sparkle 对 `-r.N` 后缀不比较的问题 | 验证: run `51758642353` 成功发布 `0.3.1030-r.7`；ARM64 DMG 的 `CFBundleVersion` 为 `0.3.1030.7`，appcast 签名通过；Apple 公证未启用
-- [x] T3 保持窗口级布局和终端设置独立 | 覆盖: D3 | 依赖: T1 | 完成: 面板尺寸、终端 dock 位置、底部通栏默认值与窗口覆盖状态按窗口保存，不回写全局默认 | 验证: 窗口生命周期和面板实现核对通过；GUI 多窗口实测待补
-- [x] T4 增加可选本机 tmux 模式 | 覆盖: D4 | 依赖: T3 | 完成: 设置项可切换，启用前检查 tmux，本机终端进入独立 session，SSH/WSL/其他远端不注入 tmux | 验证: `tmux -V`、假 tmux 参数、zsh/bash 语法和静态 diff 检查通过
-- [x] T5 引入 agentwork 工作流基础设施 | 覆盖: D5 | 依赖: 无 | 完成: 加入 `AGENTS.md`、`.shared/` 约束/命令/脚本及多平台适配入口，保留 active Case | 验证: Case audit 和 strict-flow 检查通过
-- [ ] T6 完成跨平台构建、发布和 GUI 行为闭环 | 覆盖: D6 | 依赖: T2,T3,T4,T5 | 完成: Rust 构建/测试、Windows GUI/安装/SSH、macOS 公证和 GitHub Actions 实跑均通过 | 验证: 个人 Release Actions 已通过；Rust 本机测试、Windows GUI/安装/SSH、macOS 公证和 Windows ARM64 远端程序仍待完成
+- [x] T1 建立历史上游合并基线 | 覆盖: D1 | 依赖: 无 | 完成: 保留原有 merge 历史与个人改动 | 验证: 最近一次同步为 `3faf29447`，不能视为已包含本次官方增量
+- [x] T2 建立个人发布与更新渠道 | 覆盖: D2 | 依赖: T1 | 完成: 个人构建编号、安装包与签名更新源 | 验证: r.22 发布、下载及摘要核验通过
+- [x] T3 实现窗口级布局和项目恢复 | 覆盖: D3 | 依赖: T1 | 完成: 分离全局默认、窗口覆盖和项目布局 | 验证: 布局与会话测试通过，GUI 复验见 T6
+- [x] T4 实现可选本机 tmux 和 SSH 隔离 | 覆盖: D4 | 依赖: T3 | 完成: 区分断开和主动关闭，保护共享客户端 | 验证: 真实隔离 tmux 及应用层回归通过
+- [x] T5 接入 Agentwork 与接力记录 | 覆盖: D5 | 依赖: 无 | 完成: 工作流入口与安装清单已入库 | 验证: 本机 73 项摘要匹配
+- [x] T7 审查手动同步计划 | 覆盖: D1,D5,D7 | 依赖: T1,T2,T3,T4,T5 | 完成: 标明本地基线、冲突、保护行为、验收与停止条件 | 验证: Git 只读预演及本轮 Case 审查
+- [ ] T8 手动合并并在本地审查结果 | 覆盖: D1,D2,D3,D4,D5,D7 | 依赖: T7 | 完成: 用户授权后在隔离分支合并当时确认的官方提交，逐项验证二开行为并报告 | 验证: 以当轮实际差异、测试和新审查结论为准，不沿用预演结论
+- [ ] T6 补齐跨平台实机验证 | 覆盖: D6 | 依赖: T2,T3,T4,T5 | 完成: 核验窗口、更新安装、Windows GUI/SSH 及按需签名公证 | 验证: 记录实测平台、结果及未测边界；Apple 公证须先具备凭据
 
 ## 已确认结论（工作快照）
 ### 目标
-- 在同步官方最新代码的基础上，保留 Winc 原有架构，完成个人发布、窗口级布局和可选本机 tmux 迭代，并为后续继续跟进官方提交留下可接力快照。
+- 由用户决定何时同步 `upstream/dev`，在本地审查官方增量、合并结果与个人功能。接力入口：`$case load 20261225-1420-personal-dev-session`。加载只恢复上下文；另行明确要求合并才启动 T8。
 ### 边界
-- In Scope: upstream 同步、个人 Release/自动更新、窗口级面板和终端布局、`terminal.tmux` 配置与安装检查、shell 集成、agentwork 工作流。
-- Out of Scope: 不强制推送、不把官方同步大改动与二开混成单一提交；本轮不改 SSH 远端启动、不实现 tmux session 自动恢复或自动清理。
+- In Scope: 这次只更新当前 Case。下一轮可在明确授权范围内手动同步、解决冲突、本地测试及复审。
+- Out of Scope: 不新增 `$sync`、脚本、定时任务、工作流或单独保护清单，不启用 rerere，不自动提交、推送或发版。既有个人发布流程不变。
 ### 约束
-- 保留工作区中尚未审阅的官方同步改动；提交按主题拆分，默认不推送，不重置或清理用户工作树。
-- 以 `upstream/dev` 为官方更新来源，个人版本可在上游版本号后追加 `r` 标识；全局设置只提供窗口默认值。
-- tmux 模式沿用现有 shell integration，开启模式时自动确保集成可用。
+- 保留现有提交、未提交改动和暂存边界。发现其他改动、未完合并或远端分叉先说明，不自动 stash、重置、重写历史或覆盖文件。本 Case 本身可能未提交，不应混入合并提交。
+- 2026-12-26 21:54 快照：本地 `dev=94bf30803`，`origin/dev=f0151524e`（zhagqn/Winc），领先两笔：SSH 套接字隔离、Agentwork 安装清单，均未推送且不在 r.22。写入本 Case 前工作树干净，暂存区为空。若以后推送 dev，这两笔也会随行。
+- 官方 DEEIX-AI/Winc 的 `upstream/dev=6dc07308e`，已核对远端；仅作读取来源。共同祖先 `0aec6da98`，两侧 VERSION 均为 `0.3.1030`。分叉计数为本地独有 41、上游独有 192（含合并提交，不等于 192 个功能）；上游相对祖先改动 456 个文件，双方重叠 40 个。所有数字均需在执行前重算。
 ### 已选方案
-- D1 以 `upstream/dev` 为同步基线，将合并结果保留在未提交工作树。
-- D2 Release workflow 跟随上游 `VERSION`，个人构建追加标识，产出 macOS ARM64/Intel 和 Windows x64 包，并保留可选 Apple 签名、公证与自动更新 feed。
-- D3 窗口实例持有面板尺寸、终端位置和通栏覆盖状态；全局配置只提供新窗口默认值，关窗后不保留实例状态。
-- D4 以 `terminal.tmux: Option<bool>` 作为本机模式开关，启用前通过 `tmux -V` 检查；仅 `host.is_none()` 的本机终端注入 `WINC_TMUX*`，SSH/WSL/其他远端保持非 tmux。
-- D5 以仓库内 `.shared/` 为 agentwork 单一规范入口，并通过 Case/audit/commit 记录接力边界；本机 bootstrap 状态不作为项目配置提交。
-- D6 Rust 编译、跨平台 GUI、签名公证和 Actions 实跑留待对应工具链、凭据与运行环境可用后完成。
-### 关键决策 / 取舍（可选）
-- tmux 模式只覆盖本机终端，避免把本机 tmux 可执行性假设传播到 SSH/远端主机。
-- 不在本轮改写用户 `~/.tmux.conf`；标题同步通过 Winc 注入的 shell 集成按当前 tmux server 设置。
+- D1 沿用 merge 保留官方与个人提交血缘，不 rebase 已发布历史，不用 squash 或逐文件复制替代上游合并。临时集成分支验证后才考虑快进 dev；提交、推送、发布是独立决策。
+- D2 保持官方 `VERSION`；仅 Personal release 用运行号追加 `-r.N`，不手工猜测下一版。Sparkle 比较用数字第四段，显示版本保留后缀。更新源只指向个人仓库 Latest，保持既有更新签名密钥；不把凭据写入仓库。默认自托管 Mac，离线时手选托管 runner，不是自动回退。
+- D3 全局设置只给默认值。多窗口独立调整文件栏宽度、终端高度/宽度和 bottom/right，项目重开恢复已保存布局；底部全宽横箭头仅覆盖当前窗口，关闭后不写回全局、不长期保存。核对 Markdown 目录宽度拖动保存。
+- D4 本机自选 tmux，检查可执行路径和 shell 集成；SSH/WSL 等远端不注入。只改 Winc 管理的会话标题和状态栏，不修改用户全局 tmux 配置。隐藏、切项目、关窗、退出和更新只断开，服务仍在时重连；不承诺电脑重启后恢复进程。主动关闭分屏、编辑区或最后一个标签才结束对应会话，最后一个不再恢复；按设置检查真实前台命令，未知保守询问，不误杀其他客户端。
+- D5 保留 `AGENTS.md`、`.shared/`、适配入口和已提交的 `.agentwork/bootstrap-install-state.json`。清单非安装包，73 项中 18 项属本机忽略的 .claude/.codex；不强制跟踪这些目录或临时工件。
+- D6 个人桌面目标为 macOS ARM64、Windows x64 安装及便携包，不构建 Intel 桌面版；离线 SSH helper 覆盖 Linux、macOS、Windows 各 x64/ARM64。更新签名不等同于 Apple 公证或 Windows 代码签名。
+- D7 优先适配官方新架构；有同等官方功能先对照行为、配置迁移和旧会话兼容性。无法判断是否应替换个人实现时，列出差异请用户决定，不直接整文件选 ours/theirs。
 
 ## 计划摘要（可选）
 ### 关键文件 / 边界
-- `.github/workflows/personal-release.yml`、`release/`、`VERSION`：个人发布、版本推进、签名和更新 feed。
-- `crates/winc-app/src/app/workspace/`、`crates/winc-app/src/app/terminal/`、`crates/winc-app/src/app/snapshot/terminal.rs`：窗口级面板/终端布局与快照。
-- `crates/winc-config/`、`crates/winc-layout/src/settings/`、`crates/winc-i18n/locales/`：终端配置、设置 UI 和本地化。
-- `crates/winc-pty/shell/`、`crates/winc-pty/src/helper.rs`：tmux shell 启动、session 参数和环境传递。
-- `AGENTS.md`、`.shared/`、`.cursor/`、`.dsh/`、`.opencode/`、`.pi/`：agentwork 规范和适配入口。
+- 只读 `git merge-tree --write-tree --name-only --no-messages dev upstream/dev` 预演（临时对象目录）返回 1，以下两处文本冲突；尚未改动分支、工作树代码或索引。
+- `crates/winc-app/src/app/workspace/session.rs`：个人 `restore_terminal_layout(None)` 与官方 `panels.tree.scans = Default::default()` 分别处理布局和旧扫描状态。检查清空/切换项目的顺序，保留两个效果，验证旧扫描结果不会带入新项目。
+- `crates/winc-layout/src/settings/pages.rs`：按官方 `PluginValue(_, _, _, page) => page` 和 LSP 新结构接入 `TerminalTmux`，保留终端设置归属。当前官方布局代码已无 `AddLspLanguage`，不直接拼回旧分支；同时核对设置搜索、开关和双语文案。
+- 另有 38 个双方改过但未报文本冲突的文件，不能视为已验证。优先核对 winc-app 生命周期、terminal/helper、会话恢复；winc-config 状态兼容；winc-backend 保存、UID 和 SSH；winc-pty 的 Unix/ConPTY；xtask 的 dmg、Sparkle 版本。复查 `.github/workflows/personal-release.yml`、`release/README.md` 和更新地址，即使没有冲突也要验证个人边界。
 ### 执行批次 / 优先级
-- 当前会话已完成上游同步、发布与布局二开、agentwork 接入和 tmux 模式并完成分批提交；下一批次补跨平台构建、发布实跑与 GUI/SSH 实测。
+1. 授权后先核对 `git status -sb`、暂存区和 remotes，获取两端 dev，检查 origin 是否分叉。记录本地 dev 及官方 tip 的完整 SHA；用 `git merge-base dev upstream/dev`、`git rev-list --left-right --count dev...upstream/dev`、双向三点 diff 的路径交集和 merge-tree 重新预演。以本地 dev 而非较旧的 origin/dev 为起点。已包含上游则不创建空合并。
+2. 选择一种隔离方式：建议用 `git worktree add -b sync/upstream-YYYYMMDD ../Winc-sync-YYYYMMDD dev`（替换日期并确认分支/路径未占用），在新工作树确认 HEAD 与记录的 dev 一致；或仅在原工作树干净时切临时分支。明确授权后在集成分支 `git merge --no-ff --no-commit <已核对的上游SHA>`。合并本身会改变该工作树索引；不得误用原工作树。未提交 Case 不会自动出现在新工作树，接力以原 Case 为准。
+3. 按模块审查官方增量与两侧改动。解决冲突后逐路径确认，只暂存获授权的解决项；检查 `git diff --name-only --diff-filter=U`、`git diff --cached --check`、`git diff --cached HEAD` 和 `git diff --cached MERGE_HEAD`，另查未暂存差异。两侧视角分别核对引入的上游变化和保留的二开，不只看冲突标记。
+4. 本地回归并重新 `$audit`，先交付结果，不自行提交。获准创建 merge commit 后可用 `git show --remerge-diff HEAD` 复查手工处理；仅在 dev 基线未变、原工作树干净且用户确认时 `git merge --ff-only <集成分支>`。若 dev 已变化先重新评估；推送或发布另等指令。
 ### 执行策略（可选）
 - standard
 ### 验证策略
-- 核对上游同步和冲突状态，检查关键 diff；运行 zsh/bash 语法检查、tmux 版本探针、假 tmux 参数验证和 `git diff --check`。
+- 合并候选上运行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --locked --no-fail-fast`。区分上游基线失败与合并回归，不顺手改无关代码。
+- 定向：`cargo test --locked -p winc-app --lib -- tmux terminal_area:: full_width_bottom_terminal`、`cargo test --locked -p winc-pty --test shells tmux_survives`、`cargo test --locked -p winc-backend`。确保实际装有 tmux、用隔离 socket，不触碰现有会话；覆盖多客户端两种关闭顺序、外部连接、最后标签、确认取消和布局恢复。
+- 平台：Mac 本地检查双窗口和切换项目；Windows 原生工具链验证 ConPTY 零尺寸/空 cwd、Unix 专属测试条件编译及 GUI 启动；按需用第二台 Mac 验证更新。SSH 检查非 tmux、私有目录权限及无法复用时的回退；不自动登录其他设备。
 ### 完成标准（可选）
-- T1-T5 已完成且保留未闭环的 T6 风险；T6 在可用工具链、凭据、Actions 和 GUI 环境中完成后再关闭 Case。
+- 输出两端 SHA、变更与冲突处理、保护项逐项结果、实际测试/跳过项和剩余风险。无未解决冲突、无未处置 Critical/Important、合并结果的规格与质量均通过后才建议纳入 dev；本轮仅放行计划，不放行合并或发布。
 
 ## 当前批次工作集（可选）
-- 范围: `.github/workflows/` | 主题: 个人 Release workflow 和构建矩阵
-- 范围: `release/` | 主题: 版本推进、签名、公证和自动更新 feed
-- 范围: `VERSION` | 主题: 上游版本跟随和个人版本标识
-- 范围: `crates/winc-app/src/app/workspace/` | 主题: 窗口级面板尺寸与文件树布局
-- 范围: `crates/winc-app/src/app/terminal/` | 主题: 终端位置、通栏默认值和窗口覆盖
-- 范围: `crates/winc-app/src/app/snapshot/terminal.rs` | 主题: 窗口级终端布局快照
-- 范围: `crates/winc-config/` | 主题: tmux 配置字段
-- 范围: `crates/winc-layout/src/settings/` | 主题: tmux 设置 UI
-- 范围: `crates/winc-i18n/locales/` | 主题: tmux 设置本地化
-- 范围: `crates/winc-app/src/app/settings/` | 主题: tmux 安装检查和开关
-- 范围: `crates/winc-pty/shell/` | 主题: tmux shell 启动和标题同步
-- 范围: `crates/winc-pty/src/helper.rs` | 主题: tmux 环境变量传递
-- 范围: `AGENTS.md` | 主题: 仓库级 agentwork 入口
-- 范围: `.shared/` | 主题: agentwork 规范、命令、脚本和 Case
-- 范围: `.cursor/` | 主题: Cursor 规则适配
-- 范围: `.dsh/` | 主题: dsh 技能适配
-- 范围: `.opencode/` | 主题: OpenCode 命令适配
-- 范围: `.pi/` | 主题: Pi 提示词和技能适配
-- 范围: `Cargo.toml` | 主题: workspace 依赖和上游同步
-- 范围: `Cargo.lock` | 主题: workspace 锁文件同步
-- 范围: `crates/winc-app/` | 主题: 上游应用层、编辑器、Git、LSP、终端和窗口改动
-- 范围: `crates/winc-backend/` | 主题: backend 文件、远端和 WSL 同步
-- 范围: `crates/winc-editor/` | 主题: 编辑器、Git、shell 和 workspace 同步
-- 范围: `crates/winc-i18n/` | 主题: 上游界面文案同步
-- 范围: `crates/winc-lsp/` | 主题: LSP/DAP 交互同步
-- 范围: `crates/winc-pty/` | 主题: PTY 和 Windows ConPTY 同步
-- 范围: `crates/winc-server/` | 主题: server 与远端测试同步
-- 范围: `crates/winc-syntax/` | 主题: syntax 同步
-- 范围: `crates/winc-vim/` | 主题: Vim 引擎、fixture 和测试同步
-- 范围: `crates/winc-watch/` | 主题: 文件监视同步
-- 范围: `release/linux/AppRun` | 主题: Linux 发布入口同步
-- 范围: `xtask/` | 主题: 开发任务和 Vim case 同步
-- 范围: `crates/winc-app/src/app/editor/format/lsp.rs` | 主题: 未跟踪的 LSP 格式化实现，提交前单独审阅
+- 范围: `.shared/case/20261225-1420-personal-dev-session.md` | 主题: 收敛当前会话快照和手动合并计划
 
 ## 产出批次（提交锚点）
-- 提交: `3ddf96eff feat(terminal): 增加可选本机 tmux 模式` | 范围: tmux 配置、终端启动和 shell 集成实现 | 验证: tmux 探针、shell 语法和静态检查通过
-- 提交: `4172306da fix: keep panel sizes and terminal dock position local to each window` | 范围: 窗口级面板尺寸、终端 dock 位置和布局快照 | 验证: 窗口生命周期与面板实现核对通过
-- 提交: `5f309a72c feat: publish signed GitHub auto-updates` | 范围: GitHub Release workflow、自动更新入口和发布界面 | 验证: release 脚本与已有安装包校验通过，Actions 实跑待补
-- 提交: `c39924b5a fix: sign final personal packages and support NSIS-only feeds` | 范围: 签名、公证入口和 Windows feed 兼容 | 验证: 打包脚本静态核对通过，Apple 凭据未配置
-- 提交: `b54bf73c4 build: track upstream VERSION and number personal updates on dev` | 范围: 上游版本跟随和个人版本标识 | 验证: 版本号和 release 文档核对通过
-- 提交: `818065559 ci: use Intel hosts for personal macOS builds during ARM capacity shortage` | 范围: macOS 个人构建 runner 调整 | 验证: workflow diff 核对通过
-- 提交: `f27ae98a8` | 范围: 发布工作流合并 | 验证: 合并无冲突
-- 提交: `027720732 Merge upstream/dev into dev for the next personal release` | 范围: 官方 upstream/dev 同步基线 | 验证: 合并历史和冲突标记核对通过
-- 提交: `194fa39f4 chore(agentwork): 引入 agentwork 工作流基础设施` | 范围: `AGENTS.md`、`.shared/` 及多平台适配入口 | 验证: agentwork strict-flow 通过
-- 提交: `9d4ece7aa chore(sync): 同步 upstream/dev 应用与编辑器改动` | 范围: 应用、backend、配置、编辑器和 LSP 同步 | 验证: 162 个路径完成边界检查并提交
-- 提交: `fbf851a80 chore(sync): 同步 upstream/dev 平台与工具链改动` | 范围: workspace、PTY、server、syntax、Vim、watch、release 和 xtask 同步 | 验证: 26 个路径完成边界检查并提交
-- 提交: `0e42ad454 ci(release): 切换 Intel macOS runner` | 范围: 个人 Release workflow 从 `macos-15-intel` 切换到 `macos-26-intel` | 验证: run `51750263123` 成功完成并发布 `personal-0.3.1030-r.6`
+- 提交: `94bf30803` | 范围: Agentwork 安装状态清单 | 验证: 73 项摘要一致，未强制加入忽略文件
+- 提交: `721646c4a` | 范围: SSH 复用目录迁移至 ~/.ssh/winc、共用有效 UID、目录权限与回退 | 验证: backend 64 项、格式、Clippy 通过；父目录可写分支可补测
+- 提交: `fe6a224c5, f0151524e` | 范围: tmux 显式关闭、重连、前台确认、客户端保护；后一笔仅给 Unix 录制测试加平台限制 | 验证: 前者为 r.22 发布目标（run 51949250341）；后者 Windows/Linux CI 通过，托管 macOS 未获容量
+- 提交: `deaf187eb, bd3240037, d549b9b63, 44d4c3283, e5306dc44` | 范围: tmux 重启和关窗恢复、Unix 条件、动态标题、布局恢复、退出断开与局部隐藏状态栏 | 验证: 第二台 Mac 曾验证恢复；r.22 回归覆盖核心路径
+- 提交: `3faf29447` | 范围: 最近一次合并官方 dev，保留布局与 tmux 隔离 | 验证: merge 历史及共同祖先已核对
+- 提交: `3121cb730, 2fb00c7dd, e944f9e17, 284dff605, 4d501e9c0` | 范围: Rust 与远端缓存、原生矩阵、cache action 和超时 | 验证: r.22 三平台远端缓存命中
+- 提交: `62b653c8f, 5f36dc55d, 32fb12134, 11874f967` | 范围: 个人包矩阵、runner 选择演进和发布权限 | 验证: r.22 本机 Mac 与托管 Windows 构建成功，当前回退需手选
+- 提交: `dd5f9fb27, 77f1c45f7, dda5022be` | 范围: GUI 下 tmux 路径、ConPTY OS error 87、BracketMemo 导出和 Markdown 目录宽度 | 验证: Windows 原生 check、PTY 测试及后续构建通过
+- 提交: `5f309a72c, c39924b5a, b54bf73c4, ff5f897c3` | 范围: 个人更新、最终包签名、NSIS feed、版本派生与 Sparkle 修订号比较 | 验证: r.7 数字第四段与签名、r.22 公开更新源核验
+- 提交: `818065559, f27ae98a8, 0e42ad454` | 范围: 早期 Intel runner 及工作流合并 | 验证: r.6 发布成功，矩阵以后续方案为准
+- 提交: `027720732, 9d4ece7aa, fbf851a80` | 范围: 早期官方合并及分批移植应用/编辑器、平台/工具链 | 验证: 合并历史及 162、26 路径边界核对
+- 提交: `4172306da, 3ddf96eff, 194fa39f4` | 范围: 早期窗口级布局、本机 tmux 与 Agentwork 入口 | 验证: 布局、shell 探针及工作流结构核对
+- 历史: `2026-12-25 Case 初建、扩展到整个会话并回填同步和发布记录` | 提交: `7ed8e9115`、`681216cf4`、`6cac21ecf`、`685381798`、`ca7d6200a`、`bbe2c31e4` | 范围: 本 Case 历史文档
 
 ## 风险 / 阻塞
-- 当前环境没有 `cargo`/`rustc` 或 `fish`，Rust 编译/测试和 fish 语法检查未运行。
-- 个人 GitHub Actions 发布已实际跑通（run `51758642353`）；Mac 本机没有 Developer ID Application 证书和公证凭据，Windows GUI、安装流程、SSH 连接和 Windows ARM64 远端程序尚未实测/构建。
-- tmux session 目前按终端独立创建，但本轮不做 Winc 重启恢复或关闭清理。
-- SSH 远端明确保持非 tmux；本轮未做 SSH GUI 连接实测。
-- 官方同步改动已按应用/编辑器与平台/工具链拆分提交；后续如继续跟进 upstream/dev，仍需沿用相同边界。
-- `.agentwork/bootstrap-install-state.json` 是本机 bootstrap 状态，默认不纳入项目提交；当前仅该目录保持未跟踪。
+- T8 未执行。官方 dev 持续前进，文本无冲突不等于语义兼容；不能沿用旧测试绿灯。若发现状态格式迁移、更新源/签名变更、二开等价性不清或基线改变，暂停并给出取舍，不自动回滚或清理工作树。
+- 已发布 `personal-0.3.1030-r.22`，非公证 Mac、未签名 Windows。未配置 Developer ID 和公证凭据；Windows 安装/GUI/SSH、双窗口与 GUI 更新完整流程、Windows ARM64 helper 真机运行待验。当前未找到 fish；不把可跳过的 shell 测试计为对应平台实测。
+- r.22 个人发布成功与独立 CI 结果不同：CI #29 因托管 macOS 容量不足而整体失败，不是 Windows 构建失败。旧版 tmux 标题刷新能力可能不同；前台确认不是后台任务保护，也不保证查询后进程不变化。
 
 ## 审查记录
-### 2026-12-25 20:19
-- 变更：修复 macOS Finder 启动时 tmux 不在 GUI PATH 导致的启动失败；通过 WINC_TMUX_BIN 传递已验证的绝对路径，并让 bash/zsh/fish 的标题设置复用该路径。修复 Windows ConPTY 零尺寸和空工作目录传入 Win32 导致 OS error 87；补充 BracketMemo 的公开导出以恢复完整应用构建。
-- 验证：远端 Windows 原生工具链 cargo check -p winc --target x86_64-pc-windows-msvc 通过；cargo test -p winc-pty --target x86_64-pc-windows-msvc 通过（18+12+2 个测试）；本机 git diff --check、bash/zsh 语法检查通过；fish 未安装，macOS GUI 和 Windows GUI/安装/SSH 尚未实测。
-- 结论：tmux 仍只注入本机终端，SSH/WSL/其他远端不改变；Windows 终端启动的两个高概率参数错误已在代码和回归测试中覆盖。
-- 风险/待办：待提交并推送后触发下一次个人 Release；发布包仍需实际验证 macOS tmux、Windows GUI/安装和 SSH 连接。
+### 2026-12-26 21:54
+- 变更：按用户要求将自动化提案收敛为手动接力；更新窗口、tmux、发布与 SSH 事实，移除 33 条过期工作集，保留历史与未验项。
+- 验证：核对 Git 状态、提交血缘、官方远端 tip、差异交集、隔离 merge-tree 预演和两处冲突上下文。仅做计划审查，没有合并候选或新构建。
+- 结论：规格符合 通过；质量规范 通过。仅适用于修订后的计划和 Case。
+- 问题：[规格] Important 原方案包含暂不需要的自动化，旧快照误述状态和发布范围 | 处置: 本轮修复
+- 问题：[质量] Important 原计划未区分提交前双侧差异和提交后 remerge 审查，且可能漏掉本地领先提交 | 处置: 本轮修复
+- 风险/待办：用户主动加载后重新取证；T8 本地合并与审查、T6 实测均未完成。本轮未授权提交或发布。
 
-### 2026-12-25 17:43
-- 变更：修复 Sparkle 默认比较器忽略 `0.3.1030-r.N` 后缀的问题；macOS 的 `CFBundleVersion` 与 appcast `sparkle:version` 使用数字第四段，显示版本保持 `0.3.1030-r.N`。
-- 验证：Node 脚本语法和版本转换断言通过；本机无 `cargo`，Rust 测试未运行；GitHub Actions run `51758642353` 成功，Release `personal-0.3.1030-r.7` 为 Latest，ARM64 DMG/appcast 字段和签名已核对。
-- 结论：旧 `r.4` 可识别 `r.7`；后续个人 Release 仍沿用 `r.<run number>`，macOS 更新比较不再依赖非数字后缀。
-- 风险/待办：本次仍为 `notarize=false`；GUI 更新安装实测和 Apple 公证验证留待后续。
+### 2026-12-26 21:21
+- 变更：审查 SSH 私有控制套接字和 Agentwork 清单。用户随后决定分别提交，替代先前仅本地保留清单的建议。
+- 验证：后端测试 64 项、Clippy、格式通过；清单文件哈希 73/73 匹配。两笔在本地，未进入 r.22。
+- 结论：规格符合 通过；质量规范 通过。
+- 问题：[质量] Minor 父目录组或其他用户可写的回退及子目录属主分支缺少独立断言 | 处置: 转后续。
+- 风险/待办：真实 SSH 连接与非 macOS 运行待验证；清单不能替代实际安装。
 
-### 2026-12-25 16:38
-- 变更：`macos-15-intel` 连续两次在 15 分钟队列上限取消后，切换到 `macos-26-intel`；个人发布 run `51750263123` 成功完成。
-- 验证：GitHub Release `personal-0.3.1030-r.6` 已发布为 Latest，包含 ARM64/Intel DMG、Windows x64 安装/便携包、3 个 appcast 和 `SHA256SUMS`；目标提交为 `0e42ad454`。
-- 结论：个人发布流程已实际跑通；本次使用 `notarize=false`，macOS 为非公证签名，T6 的 GUI/SSH 和公证验证仍开放。
-- 风险/待办：保留 `.agentwork/` 本机状态不提交；后续配置 Apple 凭据后再单独验证公证发布。
+### 2026-12-26 20:30
+- 变更：复审 19:43 发现的错误前台判断、双客户端反序关闭残留以及最后标签未验证停止消息。按会话查询实际命令，核对唯一连接和实例，验证 Stop 在 Close 之前且只发一次。
+- 验证：本机 1481 项通过、18 忽略，Clippy 与格式通过；隔离 Bash/Zsh、两个关闭顺序及外部连接通过。随后 r.22 三包及两个更新源摘要通过，Windows 测试条件修正后 Windows/Linux 检查通过。
+- 结论：规格符合 通过；质量规范 通过。
+- 问题：[规格] Important 前台任务漏确认 | 处置: 本轮修复
+- 问题：[质量] Important 会话残留 | 处置: 本轮修复
+- 问题：[质量] Minor 末标签断言不足 | 处置: 本轮修复
+- 风险/待办：GUI 确认、真实更新安装与其他环境仍需复验。
 
-### 2026-12-25 15:11
-- 变更：完成 Case、应用/编辑器同步、平台/工具链同步三批提交，回填提交锚点并清理“官方同步仍未提交”的过期描述。
-- 验证：提交后工作树无已修改路径，staged 区为空；仅保留本机 `.agentwork/` 状态目录未跟踪。
-- 结论：本会话代码和 Case 文档已按计划提交；T6 的构建、Actions、公证和 GUI/SSH 实测仍保持开放。
-- 风险/待办：不要提交本机 bootstrap 状态；后续补齐跨平台验证后再关闭 T6。
-
-### 2026-12-25 15:04
-- 变更：开始新一轮 `/commit` 盘点；将当前未提交的 workspace、应用层、backend、editor、LSP、PTY、Vim、watch、release 和 xtask 改动补入当前批次工作集，并单列未跟踪的 LSP 格式化文件。
-- 验证：暂存区为空；工作树仍保留官方同步改动，未执行暂存、提交或推送。
-- 结论：Case 已同步到提交前真实边界；后续只能按明确主题拆分，不能使用 `git add .` 合并全部改动。
-- 风险/待办：先审阅各主题 diff 和最小验证，再输出分批提交计划；本机 `.agentwork/bootstrap-install-state.json` 默认不提交。
-
-### 2026-12-25 14:55
-- 变更：按用户要求将 Case 从 tmux 单项快照扩展为本会话总快照，补录上游同步、个人 Release/自动更新、窗口级面板布局、agentwork 以及已有提交锚点。
-- 验证：核对 `git log`、发布/布局提交统计和当前工作树；保留未提交官方同步改动与本机 bootstrap 状态的排除边界。
-- 结论：规格范围已覆盖本会话；质量规范仍受 Rust/GUI/Actions/签名环境限制。
-- 风险/待办：后续按工作集拆分审阅未提交官方同步改动，并补齐跨平台构建、发布实跑和 GUI/SSH 实测。
-
-### 2026-12-25 14:43
-- 变更：收窄 tmux 注入条件，使用已解析的远端 `host` 判断；SSH/WSL/其他远端目标不再注入 `WINC_TMUX`，且 shell integration 关闭时不被 tmux 模式改变远端行为。
-- 验证：zsh/bash 语法、`tmux -V`、`git diff --check` 通过；静态核对确认不再依赖 `launch.remote.is_none()` 判断本地性。
-- 结论：规格符合 通过；质量规范 不通过（Rust 编译、fish 检查和 GUI/SSH 实测仍未完成）。
-- 问题：[规格] Minor SSH 行为尚未在真实 GUI/连接中实测 | 处置: 转后续；[质量] Important Rust 工具链不可用 | 处置: 转后续。
-- 风险/待办：补齐 T4 验证后重新 audit；提交前继续审阅同步上游产生的大范围未提交 diff。
-
-### 2026-12-25 14:24
-- 变更：完成一轮 Case audit；清理过期的 `panel_sizes.rs` 工作集条目，并核对 tmux 配置、环境注入、shell 启动和窗口级布局基线。
-- 验证：无未解决合并冲突、无 staged 路径；`git diff --check`、zsh/bash 语法、tmux 版本探针和假 tmux session 参数验证通过。
-- 结论：规格符合 通过；质量规范 不通过（验证条件尚未完整满足）。
-- 问题：[质量] Important Rust 编译/测试和 fish 语法未运行 | 处置: 转后续；[质量] Important 上游同步形成大范围未提交 diff，提交前需分批审阅 | 处置: 转后续。
-- 风险/待办：保持 T4 open；补齐 Rust 工具链、fish 检查和 GUI/终端行为实测后重新 audit。
-
-### 2026-12-25 14:20
-- 变更：初始化 Case，记录上游同步、tmux 模式实现和未完成验证边界。
-- 验证：工作树无未解决合并冲突；shell 语法、假 tmux 参数、tmux 版本探针和 diff 检查已通过。
-- 结论：规格符合 通过；质量规范 待 audit。
-- 问题：无。
-- 风险/待办：等待 audit 给出质量结论，并在 Rust 工具链可用后完成 T4。
+### 历史审查摘要（2026-12-25 14:20 至 20:19）
+- 14:20–15:11：由 tmux 单项扩展为个人开发总 Case。原生远端排除、标题与布局经探针核对；当时规格通过、质量因工具链缺失及待审差异未通过。早期同步已分批提交；Rust 验证由次日补齐，fish 和 GUI 边界仍见 T6。
+- 16:38–17:43：托管 runner 排队取消后更换 Intel 主机，r.6（51750263123）发布成功；r.7（51758642353）验证数字构建号 0.3.1030.7，修正 r.4 比较问题。未公证，旧 Intel 双桌面构建不再是当前目标。
+- 20:19：修复 Finder 路径与 Windows ConPTY 启动，Windows 原生 check 和 PTY 18+12+2 项通过，bash/zsh 语法通过；未替代 GUI/SSH 实测。历史详情可由本 Case 在本轮修改前的 Git 版本追溯。
