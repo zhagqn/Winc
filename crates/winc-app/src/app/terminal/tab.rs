@@ -177,6 +177,7 @@ pub(crate) struct TermTab {
     pub shell: Option<String>,
     /// 本机 tmux 模式使用的会话名；关闭 Winc 时先 detach，重开项目时重新 attach。
     pub tmux_session: Option<String>,
+    pub(super) tmux_bin: Option<std::path::PathBuf>,
     /// 是否向其中输入过内容。
     pub typed: bool,
     /// 保存最近输出的文件名（见 `App::terminal_outputs_dir`）；不保存时为 `None`。
@@ -351,6 +352,7 @@ impl TermTab {
             ended: None,
             shell: None,
             tmux_session: None,
+            tmux_bin: None,
             typed: false,
             output: None,
             remote_target: None,
@@ -609,9 +611,6 @@ impl TermTab {
         if self.tmux_session.is_some() {
             return None;
         }
-        const SHELLS: &[&str] = &[
-            "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu",
-        ];
         // 伪终端断开时程序可能还在运行，关掉标签会结束它们，仍然要确认。
         if matches!(self.ended, Some(TabEnd::Exited(_))) {
             return None;
@@ -628,7 +627,14 @@ impl TermTab {
             // 仅在 shell 集成上报了运行中的命令块或任务终端时才需要确认。
             return None;
         }
-        let process = self.process.trim_start_matches('-');
+        Self::busy_process(&self.process)
+    }
+
+    pub(super) fn busy_process(process: &str) -> Option<&str> {
+        const SHELLS: &[&str] = &[
+            "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu",
+        ];
+        let process = process.trim_start_matches('-');
         (!process.is_empty() && !SHELLS.contains(&process)).then_some(process)
     }
 

@@ -56,6 +56,34 @@ fn closing_a_tmux_editor_tab_stops_only_its_own_session() {
 }
 
 #[test]
+fn closing_a_tmux_editor_tab_stops_only_its_own_session() {
+    use winc_pty::protocol::ToHelper;
+
+    let (mut app, dir, _) = terminal_app("terminal-editor-tmux-close");
+    app.terminal.tabs[0].tmux_session = Some("winc-editor".into());
+    let mut other = TermTab::new(2, app.terminal_size());
+    other.tmux_session = Some("winc-panel".into());
+    app.terminal.tabs.push(other);
+    let log = app.attach_recording_helper(&dir);
+    app.move_terminal_to_editor();
+    let index = app.editor.active.unwrap();
+    assert!(app.editor.documents[index].terminal);
+    app.close_tab(index);
+    let stops: Vec<_> = app
+        .sent_to_helper(&log)
+        .into_iter()
+        .filter_map(|message| match message {
+            ToHelper::Stop { tab } => Some(tab),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stops, [1]);
+    assert_eq!(app.terminal.tab().unwrap().id, 2);
+    drop(app);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn terminal_editor_alt_drag_moves_a_single_live_session_instead_of_duplicating_it() {
     let (mut app, dir, file) = terminal_app("terminal-editor-alt");
     app.move_terminal_to_editor();

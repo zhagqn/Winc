@@ -161,6 +161,8 @@ impl Tab {
 
 /// 已经关掉、等进程组退出的终端。
 struct Closing {
+    #[cfg(unix)]
+    tmux_stop: Option<std::process::Child>,
     /// 关掉的伪终端，等进程组退出后释放。
     pty: Pty,
     /// 关掉时的前台作业的进程组（见 `Pty::foreground_group`）。
@@ -243,6 +245,8 @@ impl Helper {
             pty::hang_up_job(job);
         }
         self.closing.push(Closing {
+            #[cfg(unix)]
+            tmux_stop: None,
             pty,
             job,
             reaped: false,
@@ -543,6 +547,22 @@ impl Helper {
                     && tab.stopping.is_none()
                 {
                     let job = pty.foreground_group();
+                    #[cfg(unix)]
+                    if let Some(tmux) = &pty.tmux {
+                        match tmux.stop(pty.session()) {
+                            Ok(child) => {
+                                self.closing.push(Closing {
+                                    tmux_stop: Some(child),
+                                    pty: tab.pty.take().unwrap(),
+                                    job,
+                                    reaped: false,
+                                    kill_at: Some(Instant::now() + HANGUP_GRACE),
+                                });
+                                return;
+                            }
+                            Err(error) => eprintln!("winc-pty: 无法结束 tmux 会话：{error}"),
+                        }
+                    }
                     // 停止时连同脱离控制台的进程一起结束；关闭终端时这些进程继续运行。
                     #[cfg(windows)]
                     pty.stop_all();
@@ -777,6 +797,17 @@ impl Helper {
     /// SIGCHLD，不能只在 [`Helper::reap`] 里看。关闭的终端只有几个，`waitpid` 不阻塞。
     fn settle_closing(&mut self) {
         self.closing.retain_mut(|closing| {
+            #[cfg(unix)]
+            if let Some(child) = &mut closing.tmux_stop {
+                if matches!(child.try_wait(), Ok(None)) {
+                    return true;
+                }
+                closing.tmux_stop = None;
+                closing.pty.hang_up();
+                if let Some(job) = closing.job {
+                    pty::hang_up_job(job);
+                }
+            }
             closing.reaped = closing.reaped || closing.pty.try_wait().is_some();
             !closing.reaped || closing.job.is_some_and(pty::job_alive)
         });
@@ -789,6 +820,10 @@ impl Helper {
         let now = Instant::now();
         for closing in &mut self.closing {
             if closing.kill_at.is_some_and(|at| now >= at) {
+                #[cfg(unix)]
+                if let Some(child) = &mut closing.tmux_stop {
+                    let _ = child.kill();
+                }
                 closing.pty.kill(closing.reaped);
                 if let Some(job) = closing.job {
                     pty::kill_job(job, Some(closing.pty.session()));

@@ -29,7 +29,7 @@ impl App {
         let log = dir.join(format!("sent-{number}.bin"));
         let script = dir.join(format!("record-{number}.sh"));
         let body = format!(
-            "#!/bin/sh\nexec 3> '{0}.done'\ncat > '{0}' && printf done >&3\n",
+            "#!/bin/sh\ncat > '{0}' && touch '{0}.done'\n",
             log.display()
         );
         winc_backend::testing::write_script(&script, &body);
@@ -56,11 +56,8 @@ impl App {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let finished = self.terminal.client.is_none()
-                && log
-                    .with_extension("bin.done")
-                    .metadata()
-                    .is_ok_and(|meta| meta.len() == 4);
+            let finished =
+                self.terminal.client.is_none() && log.with_extension("bin.done").exists();
             let mut decoder = Decoder::default();
             decoder.push(&std::fs::read(log).unwrap_or_default());
             let mut sent = Vec::new();
@@ -256,7 +253,7 @@ fn a_windows_host_gets_a_command_its_login_shell_understands() {
     );
     assert_eq!(
         command(Shell::PowerShell, None),
-        r"$env:COLORTERM = 'truecolor'; Set-Location -ErrorAction Stop -LiteralPath 'C:\Users\me\My App'; & (Get-Process -Id $PID).Path -NoLogo"
+        r"$env:COLORTERM = 'truecolor'; Set-Location -LiteralPath 'C:\Users\me\My App'; & (Get-Process -Id $PID).Path -NoLogo"
     );
     // 含空格的程序路径：cmd 中加双引号，PowerShell 中加单引号并经调用运算符启动。
     let bash = Some(r#""C:\Program Files\Git\bin\bash.exe" --login -i"#);
@@ -266,7 +263,7 @@ fn a_windows_host_gets_a_command_its_login_shell_understands() {
     );
     assert_eq!(
         command(Shell::PowerShell, bash),
-        r"$env:COLORTERM = 'truecolor'; Set-Location -ErrorAction Stop -LiteralPath 'C:\Users\me\My App'; & 'C:\Program Files\Git\bin\bash.exe' '--login' '-i'"
+        r"$env:COLORTERM = 'truecolor'; Set-Location -LiteralPath 'C:\Users\me\My App'; & 'C:\Program Files\Git\bin\bash.exe' '--login' '-i'"
     );
 }
 

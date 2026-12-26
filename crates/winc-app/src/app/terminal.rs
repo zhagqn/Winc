@@ -36,6 +36,7 @@ mod split_layout;
 mod start;
 pub(crate) mod strip;
 mod tab;
+mod tmux;
 pub(crate) mod upload;
 
 use helper::*;
@@ -70,6 +71,7 @@ pub(crate) use pointer::BlockHit;
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 pub(crate) use tab::Point;
 pub(crate) use tab::{SETTLE, TabEnd, TabMark, TermSplit, TermTab, ViewRow};
+pub use tmux::TmuxClose;
 
 /// 面板在下面时的默认高度（逻辑像素，含标签栏）。
 pub(crate) const DEFAULT_HEIGHT: f32 = 242.0;
@@ -351,6 +353,15 @@ impl TerminalPanel {
         self.client = None;
         self.ready = false;
         self.crashed = false;
+    }
+
+    fn stop_tmux(&self, tab: &TermTab) {
+        if tab.tmux_session.is_some()
+            && tab.ended.is_none()
+            && let Some(client) = &self.client
+        {
+            client.send(&ToHelper::Stop { tab: tab.id });
+        }
     }
 
     /// 正在看的标签，可变引用。
@@ -765,6 +776,10 @@ impl App {
     /// 已弹出确认框或正在确认时返回真。用户确认后，由 [`UserEvent::TerminalQuit`] 继续处理
     /// 关闭请求 `request`；用户取消时不执行任何操作。
     pub(super) fn confirm_terminal_quit(&mut self, request: CloseRequest) -> bool {
+        self.confirm_terminal_quit_with(request, None)
+    }
+
+    fn confirm_terminal_quit_with(&mut self, request: CloseRequest, tmux: Option<&str>) -> bool {
         if self.closing.confirming.is_some() {
             return true;
         }
@@ -780,7 +795,8 @@ impl App {
                     .is_some_and(|id| ids.contains(&id)),
                 _ => true,
             })
-            .filter_map(|t| t.busy())
+            .filter_map(TermTab::busy)
+            .chain(tmux)
             .collect();
         let (name, count) = match &busy[..] {
             [] => return false,
@@ -943,8 +959,7 @@ impl App {
         let Some(tab) = self.terminal.tabs.get(index) else {
             return;
         };
-        let busy = tab.panes().find_map(TermTab::busy).map(str::to_owned);
-        self.confirm_terminal_close(tab.id, busy, true);
+        self.request_terminal_close(tab.id, true);
     }
 
     /// 关掉当前标签里前台的那个终端（⌘W、终端里的菜单）；标签里只有它时标签也关掉。
@@ -952,8 +967,7 @@ impl App {
         let Some(tab) = self.terminal.tab() else {
             return;
         };
-        let busy = tab.busy().map(str::to_owned);
-        self.confirm_terminal_close(tab.id, busy, false);
+        self.request_terminal_close(tab.id, false);
     }
 
     /// `busy` 是还在运行的程序：按设置先确认，再关掉终端 `id`（`whole` 为真时连同它所在的
@@ -978,23 +992,23 @@ impl App {
         let Some(at) = self.terminal.group_of(id) else {
             return;
         };
-        self.with_terminal_group(at, |app| match app.terminal.index_of(id) {
-            Some(index) if whole => app.close_terminal_tab_now(index),
-            Some(_) => app.close_terminal_now(id),
-            None => {}
+        self.with_terminal_group(at, |app| {
+            let Some(index) = app.terminal.index_of(id) else {
+                return;
+            };
+            let panes = app.terminal.tabs[index]
+                .panes()
+                .filter(|pane| whole || pane.id == id);
+            let mut ids = Vec::new();
+            for pane in panes {
+                app.terminal.stop_tmux(pane);
+                ids.push(pane.id);
+            }
+            for id in ids {
+                app.close_terminal_now(id);
+            }
         });
         self.tidy_terminal_groups();
-    }
-
-    /// 关掉第 `index` 个标签里的各个终端。
-    fn close_terminal_tab_now(&mut self, index: usize) {
-        let Some(tab) = self.terminal.tabs.get(index) else {
-            return;
-        };
-        let ids: Vec<u16> = tab.panes().map(|pane| pane.id).collect();
-        for id in ids {
-            self.close_terminal_now(id);
-        }
     }
 
     /// 关掉终端 `id`（可以是拆分出的），挂断它的 shell；标签里没有别的终端时标签也关掉。
@@ -1009,26 +1023,9 @@ impl App {
             self.animate_terminal_close(index);
         }
         let t = &mut self.terminal;
-        let only = t.tab_count() == 1 && t.tabs[index].pane_count() == 1 && t.want.is_empty();
         let Some(tab) = t.by_id(id) else { return };
         let saved = tab.output.is_some();
         self.window.session_due |= tab.tmux_session.is_some();
-        let detached = tab
-            .tmux_session
-            .take()
-            .filter(|_| {
-                only && tab.ended.is_none()
-                    && self.config.terminal_tmux == Some(true)
-                    && self.config.terminal_restore_session != Some(false)
-            })
-            .map(|session| {
-                (
-                    std::mem::take(&mut tab.cwd),
-                    std::mem::take(&mut tab.name),
-                    tab.shell.take(),
-                    session,
-                )
-            });
         let Some((index, gone)) = t.remove_terminal(id) else {
             return;
         };
@@ -1068,13 +1065,6 @@ impl App {
         }
         if last && self.focus.in_terminal() {
             self.set_focus(Focus::Editor);
-        }
-        if last && let Some((cwd, name, shell, session)) = detached {
-            let terminal = &mut self.terminal;
-            terminal.want.push(cwd);
-            terminal.want_names.push(name);
-            terminal.want_shells.push(shell);
-            terminal.want_tmux_sessions.push(Some(session));
         }
         self.terminal_activated();
         self.relayout();
