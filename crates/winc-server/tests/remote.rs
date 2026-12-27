@@ -761,16 +761,20 @@ fn the_server_watches_a_folder_and_reports_changes() {
         .any(|message| message.strip_prefix(b"P") == Some(changed.as_os_str().as_bytes()));
     assert!(reported);
 
+    let pattern = format!(
+        "winc-server watch .*/winc-server-{}/watch$",
+        std::process::id()
+    );
+    let watcher = || Command::new("pgrep").args(["-f", &pattern]).output();
+    if let Ok(found) = watcher() {
+        assert!(found.status.success(), "未找到测试目录的监视进程");
+    }
+
     // 不再需要时结束它：输出随之结束，远端不留下监视的进程。
     stopper.stop();
     assert!(messages.all(|_| true));
     let gone = Instant::now() + Duration::from_secs(10);
-    let left = || {
-        let found = Command::new("pgrep")
-            .args(["-f", "winc-server watch"])
-            .output();
-        found.is_ok_and(|found| !found.stdout.is_empty())
-    };
+    let left = || watcher().is_ok_and(|found| !found.stdout.is_empty());
     while left() && Instant::now() < gone {
         std::thread::sleep(Duration::from_millis(20));
     }
