@@ -158,7 +158,9 @@ impl App {
         let editing = self.settings.editing.as_ref().map(|(s, _)| *s);
         let icon = match part {
             Some(SettingsPart::Field(s))
-                if s.control() == SettingControl::Font || editing == Some(s) =>
+                if s.control() == SettingControl::Font
+                    || s.is_font_weight()
+                    || editing == Some(s) =>
             {
                 CursorIcon::Text
             }
@@ -461,9 +463,10 @@ impl App {
             // 分组标题点击没有反应。
             if self.picker_row_selectable(index) {
                 self.overlays.picker.selected = index;
-                // 位置浮窗中单击一项在旁边窗格打开，跳转历史仍回到原来的窗格。
+                // 位置浮窗中单击一项按设置在旁边窗格打开，跳转历史仍回到原来的窗格。
+                let beside = self.config.open_places_beside != Some(false);
                 if let Some(places) = self.overlays.picker.places_mut() {
-                    places.beside |= places.kind != PlacesKind::JumpHistory;
+                    places.beside |= beside && places.kind != PlacesKind::JumpHistory;
                 }
                 self.picker_accept();
             }
@@ -640,10 +643,18 @@ impl App {
                             && hit.tab.contains(x, y)
                     })
             } else {
+                use crate::app::terminal::HeaderHit;
                 self.hits.terminal.iter().any(|(rect, hit)| {
-                    matches!(hit, crate::app::terminal::HeaderHit::Tab(index)
-                        if rect.contains(x, y)
-                            && self.terminal.tabs.get(*index).is_some_and(|tab| tab.id == *id))
+                    rect.contains(x, y)
+                        && match *hit {
+                            HeaderHit::Tab(index) => {
+                                self.terminal.tabs.get(index).is_some_and(|t| t.id == *id)
+                            }
+                            HeaderHit::TerminalPicker => {
+                                self.terminal.tab().is_some_and(|t| t.id == *id)
+                            }
+                            _ => false,
+                        }
                 })
             };
             (Focus::TerminalRename, shown, field)

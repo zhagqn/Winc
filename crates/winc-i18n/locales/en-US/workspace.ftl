@@ -339,6 +339,7 @@ workspace-remote-host-key-failed = Host key verification failed.
 workspace-picker-remote-new = New Host…
 workspace-picker-remote-containers = Docker Containers…
 workspace-picker-remote-containers-on = Containers on { $host }…
+workspace-picker-remote-no-docker = The docker command was not found
 workspace-picker-remote-no-containers = No running containers
 workspace-picker-remote-no-matching-containers = No matching containers
 workspace-remote-menu = Connect to SSH Host…
@@ -453,6 +454,7 @@ workspace-picker-files = { $count ->
         [one] { $count } file
        *[other] { $count } files
     }
+workspace-picker-files-incomplete = { $files }, index incomplete
 workspace-picker-placeholder = Search files by name…
 workspace-picker-recent-files = { $count ->
         [one] { $count } recent file
@@ -460,6 +462,7 @@ workspace-picker-recent-files = { $count ->
     }
 workspace-picker-recent-files-placeholder = Filter recent files…
 workspace-picker-no-folder = Enter a full path to open a file, or > for commands
+workspace-picker-watch-disabled = Directory watching is disabled for this host. Enter a full path, or > for commands
 workspace-picker-indexing = Indexing files…
 workspace-restoring-tabs = Restoring tabs…
 workspace-picker-goto-line-column = Go to line { $line }, column { $column }
@@ -561,7 +564,10 @@ workspace-status-words =
         [one] { $count } word
        *[other] { $count } words
     }
-workspace-status-words-selected = { $selected } / { $count } words
+workspace-status-words-selected = { $selected } / { $count ->
+        [one] { $count } word
+       *[other] { $count } words
+    }
 workspace-status-selections = { $count ->
         [one] { $count } selection
        *[other] { $count } selections

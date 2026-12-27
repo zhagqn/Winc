@@ -255,8 +255,12 @@ pub struct State {
     plugin_updates: PluginUpdates,
     /// 用户是否同意从 Winc 官方获取插件列表。
     pub community_plugins_allowed: bool,
+    /// 更新前用过其语言服务器或调试适配器、尚待自动安装的官方插件的标识，`None` 表示尚未确定。
+    pub language_plugins: Option<Vec<String>>,
     /// 插件运行时输入的按项目记住值，最近使用的项目在前，最多 [`MAX_PLUGIN_INPUT_PROJECTS`] 项。
     plugin_inputs: Vec<PluginProjectInputs>,
+    /// 各项目中单独保存的插件设置，最近修改的项目在前，数量上限同上。
+    plugin_settings: Vec<PluginProjectInputs>,
     /// 用户关掉的插件文件页面，每项为插件标识、点号和页面标识。
     file_pages_off: std::collections::BTreeSet<String>,
     file_page_defaults: Vec<file_pages::DefaultPage>,
@@ -536,7 +540,8 @@ impl State {
         let plugin_sources = read_plugin_sources(root);
         let plugin_trees = read_plugin_trees(root, &plugin_sources);
         let plugin_updates = read_plugin_updates(root);
-        let plugin_inputs = read_plugin_inputs(root);
+        let plugin_inputs = read_plugin_inputs(root, "pluginInputs");
+        let plugin_settings = read_plugin_inputs(root, "pluginSettings");
 
         // 指纹是 64 位，存成十六进制字符串：JSON 的数字按 f64 读，精度不够，装不下。
         let trusted_repos = root
@@ -583,7 +588,12 @@ impl State {
                 .get("communityPluginsAllowed")
                 .and_then(Json::as_bool)
                 .unwrap_or(false),
+            language_plugins: root
+                .get("languagePlugins")
+                .and_then(Json::as_array)
+                .map(|ids| (ids.iter().filter_map(Json::as_str).map(str::to_owned)).collect()),
             plugin_inputs,
+            plugin_settings,
             file_pages_off: read_file_pages_off(root),
             file_page_defaults: file_pages::defaults(root, "filePageDefaults"),
             preview_defaults: file_pages::defaults(root, "previewDefaults"),
@@ -1029,8 +1039,15 @@ impl State {
         if self.community_plugins_allowed {
             fields.push(("communityPluginsAllowed", Json::Bool(true)));
         }
+        if let Some(ids) = &self.language_plugins {
+            let ids = ids.iter().cloned().map(Json::String).collect();
+            fields.push(("languagePlugins", Json::Array(ids)));
+        }
         if let Some(inputs) = plugin_inputs_json(&self.plugin_inputs) {
             fields.push(("pluginInputs", inputs));
+        }
+        if let Some(settings) = plugin_inputs_json(&self.plugin_settings) {
+            fields.push(("pluginSettings", settings));
         }
         fields.extend(
             file_pages::defaults_json(&self.preview_defaults).map(|v| ("previewDefaults", v)),
@@ -1338,6 +1355,11 @@ pub fn state_path() -> Option<PathBuf> {
 /// 返回保存终端最近输出的目录：状态文件 `state` 旁的 `terminals`。
 pub fn terminal_outputs_dir(state: &Path) -> Option<PathBuf> {
     Some(state.parent()?.join("terminals"))
+}
+
+/// 返回保存匿名统计本地状态的文件：状态文件 `state` 旁的 `telemetry.json`。
+pub fn telemetry_path(state: &Path) -> Option<PathBuf> {
+    Some(state.parent()?.join("telemetry.json"))
 }
 
 /// 返回用户目录中存放状态文件的目录，不考虑便携版；无法确定用户目录时返回 `None`。

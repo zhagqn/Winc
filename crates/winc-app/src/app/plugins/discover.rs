@@ -384,8 +384,8 @@ impl App {
         if !self.plugin_on(index) {
             return None;
         }
-        let (values, arguments) =
-            setting_values(plugin, self.config.plugins_settings.get(plugin_id));
+        let config = self.project_plugin_config();
+        let (values, arguments) = setting_values(plugin, config.plugins_settings.get(plugin_id));
         let (source, bins) = (Arc::from(plugin.name.as_str()), plugin_bins(plugin));
         let from = CommandFrom {
             installed,
@@ -629,7 +629,12 @@ impl App {
         let (dir, _) = super::inputs::paths::browse_start(kind, &typed, None, None);
         let dir = dir.or(home);
         let field = match target {
-            MenuTarget::PluginChoice(row) => PickField::Setting(Box::new(row)),
+            MenuTarget::PluginChoice(row) => {
+                let Some((id, setting)) = self.plugin_setting(row) else {
+                    return;
+                };
+                PickField::Setting(Box::new((row, id.to_owned(), setting.key.clone())))
+            }
             MenuTarget::PluginInputChoice(index) => PickField::Input(index),
             _ => return,
         };

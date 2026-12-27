@@ -124,8 +124,10 @@ pub enum MenuButton {
     RunConfigs,
     /// 调试面板工具栏上的调试配置名。
     DebugConfigs,
-    /// 终端面板标签栏上「+」右边选 shell 的按钮。
-    TerminalShells,
+    /// 辅助栏右上角的「⋯」更多菜单按钮。
+    TerminalMore,
+    /// 右侧窄栏竖向模式下，顶栏左侧展开终端会话列表的下拉胶囊。
+    TerminalPicker,
     /// 状态栏路径中的第几段（从 0 起）。
     Crumb(usize),
     /// 状态栏右侧的缩进、行尾等项。
@@ -181,6 +183,10 @@ pub enum MenuCommand {
     ShowPluginProcessLog,
     /// 移除插件。
     RemovePlugin,
+    /// 举报已安装的插件。
+    ReportPlugin,
+    /// 举报市场中的插件。
+    ReportCommunityPlugin,
     /// 更改一项插件权限。
     PluginGrant(usize, bool),
     /// 选择一项插件设置值。
@@ -315,6 +321,8 @@ pub enum MenuCommand {
     LspLogOf(usize),
     /// 列出所有运行中服务器的诊断。
     LspProblems,
+    /// 安装提供此语言的服务器的官方插件。
+    LspInstallPlugin,
     /// 停用此项目的语言服务器：停止服务器并清除启用记录，再次打开时重新询问。
     LspRevoke,
     /// 不再为此项目显示语言服务器启动提示。
@@ -572,9 +580,9 @@ pub enum MenuCommand {
     ToolRemove,
     /// 停用这种语言的工具或语言服务器。
     ToolDisable,
-    /// 设置中某种语言的语言服务器：内置服务器，参数为 [`winc_lsp::SERVERS`] 中的序号（从 0 起）。
+    /// 设置中某种语言的语言服务器：参数为 `App::lsp_choices` 中从 0 起的序号。
     LspServerChoice(usize),
-    /// 设置中某种语言的语言服务器：删除配置的命令，恢复按内置顺序选取。
+    /// 设置中某种语言的语言服务器：删除配置的命令，恢复按插件声明的顺序选取。
     LspDefault,
     /// 设置中某种语言的语言服务器：添加一个与主服务器同时运行的服务器。
     LspAddServer,
@@ -886,6 +894,8 @@ pub enum MenuCommand {
     CloseTerminal,
     /// 终端标签：关闭其他终端标签。
     CloseOtherTerminals,
+    /// 右侧窄栏下拉终端列表：切到第 `0` 个标签（若拆分则切到第 `1` 个窗格）。
+    PickTerminal(usize, Option<usize>),
     /// 终端：右键点着的命令块的命令行。
     CopyCommand,
     /// 终端：右键点着的命令块的整段输出。

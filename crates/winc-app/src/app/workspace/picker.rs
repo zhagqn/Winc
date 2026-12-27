@@ -1023,6 +1023,9 @@ impl App {
     ///
     /// 已有旧表时保留旧表，新表建好之前面板仍可使用，不会变空。测试中没有事件循环，同步建立。
     fn build_index(&mut self, root: &Path) {
+        if !watch::watch_enabled(&self.config, root) {
+            return;
+        }
         let extra = self.extra_folders();
         let Some(proxy) = self.link.proxy.clone() else {
             self.overlays.picker.index = FileIndex::collect_now_with(root, &extra);
@@ -1061,7 +1064,12 @@ pub(crate) fn picker_parts(app: &App, card: Rect) -> PickerParts {
         };
         PickerParts::menu(card, actions, app.git_picker_footer())
     } else {
-        PickerParts::new(card)
+        let mut parts = PickerParts::new(card);
+        // 远端面板的说明固定占列表下方的一行，各行滚动时仍然可见。
+        if app.remote_picker_message().is_some() {
+            parts.list.h = (parts.list.h - PICKER_ROW).max(0.0);
+        }
+        parts
     }
 }
 

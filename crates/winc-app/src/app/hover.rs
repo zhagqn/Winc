@@ -181,14 +181,18 @@ impl Hover {
             self,
             Hover::TreeTool(_)
                 | Hover::TerminalHeader(
-                    terminal::HeaderHit::Position
+                    terminal::HeaderHit::New
+                        | terminal::HeaderHit::Tab(_)
+                        | terminal::HeaderHit::Pane(..)
+                        | terminal::HeaderHit::More
+                        | terminal::HeaderHit::OutlineFold
+                        | terminal::HeaderHit::AuxClose(_)
                         | terminal::HeaderHit::SearchDialog
                         | terminal::HeaderHit::Maximize
                         | terminal::HeaderHit::FullWidth
-                        | terminal::HeaderHit::Editor
                         | terminal::HeaderHit::Panel
                         | terminal::HeaderHit::Split
-                        | terminal::HeaderHit::ShellMenu
+                        | terminal::HeaderHit::TerminalPicker
                         | terminal::HeaderHit::Find(_)
                         | terminal::HeaderHit::Hide
                         | terminal::HeaderHit::Run(_),

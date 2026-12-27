@@ -73,6 +73,7 @@ impl App {
         let composed = ime::composed_with_space(event, self.pointer.modifiers);
         let event = composed.as_ref().unwrap_or(event);
         self.key_pressed(event);
+        self.sweep_ghost_text();
         self.settle_tree();
         if self.plugins.is_some()
             && event.state == ElementState::Pressed
@@ -122,9 +123,7 @@ impl App {
         {
             return;
         }
-        if self.preview.table_layout.filter_popover.is_some()
-            && self.table_filter_key(&event.logical_key, cmd)
-        {
+        if self.table_filter_takes_input() && self.table_filter_key(&event.logical_key, cmd) {
             return;
         }
         self.dismiss_hover_card();
@@ -224,6 +223,10 @@ impl App {
             || matches!(event.logical_key, Key::Named(NamedKey::Escape))
                 && self.dismiss_editor_completion_on_escape()
         {
+            return;
+        }
+        // 幽灵文本可见时由编辑器接管 Tab 接受、Esc 取消。
+        if self.ghost_key(&event.logical_key) {
             return;
         }
         self.code_editor_key(&event.logical_key, event.physical_key, altgr);
@@ -1015,14 +1018,10 @@ impl App {
 
     /// 处理对话框自身响应的按键（见 [`App::on_key_dialog`]）；按键须交给名称输入框时返回 `false`。
     pub(in crate::app) fn dialog_key(&mut self, key: &Key, base: &str, cmd: bool) -> bool {
-        let on_name = self.overlays.form_dialog.as_ref().is_none_or(|d| {
-            matches!(
-                d.focus,
-                winc_layout::DialogPart::Branch
-                    | winc_layout::DialogPart::Second
-                    | winc_layout::DialogPart::Third
-            )
-        });
+        if self.branch_suggestion_key(key) {
+            return true;
+        }
+        let on_name = self.dialog_text_focused();
         // 交互式变基的信息框是多行的：回车换行，⌘回车开始变基。
         let multiline = on_name
             && (self.overlays.form_dialog.as_ref())
@@ -1326,6 +1325,10 @@ impl App {
         let count = ws.rows().len();
 
         if count == 0 {
+            // 过滤后一行也没有时，`Esc` 同样关掉过滤框。
+            if matches!(key, Key::Named(NamedKey::Escape)) {
+                self.close_tree_filter();
+            }
             return;
         }
 

@@ -665,6 +665,8 @@ impl App {
     /// 窗口获得或失去焦点时的处理：光标闪烁、检查磁盘上的改动、自动保存等。
     pub(in crate::app) fn focus_changed(&mut self, focused: bool) {
         self.window.focused = focused;
+        // 其他窗口可能改过候选窗的位置，下一帧重新设置。
+        self.ime.last_area = None;
         if !focused && self.plugins.is_some() {
             self.page_interaction(None);
             self.report_page_focus();
@@ -835,7 +837,7 @@ impl App {
             }
             UserEvent::GitUndoCommit => self.undo_last_commit(),
             UserEvent::ReplaceAllConfirmed(total) => self.replace_all_confirmed(total),
-            UserEvent::RunApproved(config) => self.approved_run(*config),
+            UserEvent::RunApproved(plan) => self.approved_run(plan.0, plan.1),
             UserEvent::Debug => self.poll_debug(),
             UserEvent::DebugApproved(entry) => self.approved_debug(*entry),
             UserEvent::DebugDrafted(drafted) => self.debug_drafted(&drafted),
@@ -864,6 +866,7 @@ impl App {
             },
             UserEvent::CloseConfirmed(ok) => self.close_confirmed(ok),
             UserEvent::ClearRecent => self.clear_recent(),
+            UserEvent::RecentChecked(change) => self.change_recent(change),
             UserEvent::StateStored(request, state, lsp_ticket) => {
                 self.state_stored(request, *state, lsp_ticket);
             }
@@ -903,11 +906,7 @@ impl App {
             UserEvent::FileDrag(drag) => match drag {
                 crate::windows::FileDrag::Hovered => self.hover_file(),
                 crate::windows::FileDrag::Cancelled => self.end_file_hover(),
-                crate::windows::FileDrag::Dropped(paths) => {
-                    for path in &paths {
-                        self.drop_file(path);
-                    }
-                }
+                crate::windows::FileDrag::Dropped(paths, at) => self.drop_files(&paths, at),
             },
             #[cfg(windows)]
             UserEvent::TitleBarNewFile => {
@@ -936,6 +935,7 @@ impl App {
             | UserEvent::PluginsLoaded(..)
             | UserEvent::PluginOperation(..)
             | UserEvent::PluginFsOperation(..)
+            | UserEvent::OfficialPlugin(..)
             | UserEvent::RefreshPlugins => {}
             UserEvent::PluginRootEntries(entries) => self.receive_plugin_root(*entries),
             UserEvent::PluginLargeSelection(selection) => {
@@ -961,6 +961,9 @@ impl App {
             UserEvent::PluginUpdatesChecked(report) => self.plugin_updates_checked(*report),
             UserEvent::PluginUpdateNext => self.next_plugin_update(),
             UserEvent::PluginDoc(event) => self.plugin_doc_event(*event),
+            UserEvent::RiskFeedLoaded => self.risk_feed_loaded(),
+            UserEvent::PluginReportFinished(result) => self.plugin_report_finished(result),
+            UserEvent::PluginRiskConfirmed(proceed) => self.confirm_plugin_risk(*proceed),
             UserEvent::InstallDeprecated(id, commit) => self.install_deprecated(&id, &commit),
             UserEvent::CommunityPluginsAllowed => self.allow_community_plugins(),
             UserEvent::CommunityPluginsLoaded(id, outcome) => {
@@ -1023,6 +1026,15 @@ impl App {
             }
             #[cfg(target_os = "macos")]
             UserEvent::NativeText(text) => self.insert_native_text(text),
+            #[cfg(target_os = "macos")]
+            UserEvent::LookUp => {
+                if let (Some((text, (x, y), size)), Some(window)) =
+                    (self.look_up_target(), &self.window.handle)
+                {
+                    let zoom = self.zoom();
+                    crate::macos::show_definition(window, &text, (x * zoom, y * zoom), size * zoom);
+                }
+            }
             UserEvent::InstallShellCommand => self.install_shell_command(),
             UserEvent::OpenReleaseNotes => {
                 self.open_release_notes(crate::release_notes::Scope::All);
@@ -1070,6 +1082,9 @@ impl App {
             UserEvent::ImageReady => self.poll_images(),
             // 帧由定时处理统一接收，暂停期间无需重绘。
             UserEvent::GifReady => {}
+            // 输入法的消息由定时处理统一接收。
+            #[cfg(all(unix, not(target_os = "macos")))]
+            UserEvent::InputMethod => {}
             UserEvent::Terminal => self.poll_terminal(),
         }
     }
@@ -1333,7 +1348,7 @@ impl App {
         // 同意退出后不再定时写备份，但其他窗口仍在询问期间本窗口的文档可能再被修改，因此按当前
         // 内容再写一次备份，使下次启动恢复最新内容。未经询问直接退出时（未保存的内容均已有
         // 备份，或系统注销、关机）同样按当前内容写一次，不丢失最近的修改。
-        if self.backup_pending() {
+        if self.backup.job.is_some() || self.backup_pending() {
             self.back_up_for_quit();
         }
         self.remember_window();

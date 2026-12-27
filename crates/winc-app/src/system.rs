@@ -542,6 +542,33 @@ pub(crate) fn is_gone(path: &Path) -> bool {
         && winc_backend::fs::symlink_metadata(path).is_err_and(|e| winc_backend::fs::is_absent(&e))
 }
 
+/// 启动时能否确定最近列表中的本机路径已不存在。网络路径不探测，磁盘未挂载时保留记录。
+pub(crate) fn missing_recent(path: &Path) -> bool {
+    if !path.is_absolute() || winc_backend::names_host(&path.to_string_lossy()) || !is_gone(path) {
+        return false;
+    }
+    #[cfg(windows)]
+    if !path.ancestors().last().is_some_and(Path::is_dir) {
+        return false;
+    }
+    // 外接磁盘卸载后挂载点可能仍在。常用挂载目录下，最近的现有上级目录应在另一文件系统上。
+    #[cfg(unix)]
+    for root in ["/Volumes", "/media", "/run/media", "/mnt"] {
+        if path.starts_with(root) {
+            use std::os::unix::fs::MetadataExt;
+            let Ok(base) = std::fs::metadata(root) else {
+                return false;
+            };
+            return path
+                .ancestors()
+                .skip(1)
+                .find_map(|dir| std::fs::metadata(dir).ok())
+                .is_some_and(|dir| dir.dev() != base.dev());
+        }
+    }
+    true
+}
+
 /// 在外部终端中打开 `dir`。
 ///
 /// `app` 是配置中指定的终端程序。未指定时 macOS 用系统自带的终端应用，Windows 用 `cmd.exe`，
@@ -561,7 +588,16 @@ pub fn open_terminal(dir: &Path, app: Option<&str>) -> io::Result<()> {
     } else if cfg!(windows) {
         let (args, cwd) = windows_terminal(dir, app);
         let mut command = Command::new("cmd");
-        command.args(["/C", "start", ""]).args(args);
+        command.args(["/C", "start", ""]);
+        // 标准库只给含空白的参数加引号，`cmd` 会把引号外的 `&` 等字符当作命令分隔符。
+        for arg in args {
+            #[cfg(windows)]
+            if arg.contains(['&', '|', '<', '>', '^', '(', ')']) {
+                std::os::windows::process::CommandExt::raw_arg(&mut command, format!("\"{arg}\""));
+                continue;
+            }
+            command.arg(arg);
+        }
         if let Some(cwd) = cwd {
             command.current_dir(cwd);
         }

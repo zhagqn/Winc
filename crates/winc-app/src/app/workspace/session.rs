@@ -38,7 +38,7 @@ pub enum StartAction {
     /// 「首次设置」：弹出当前外观的「主题」菜单。
     Theme,
     /// 「首次设置」：开启或关闭一个可选模块。
-    Module(winc_keymap::Module),
+    Module(Setting),
     /// 「首次设置」第一页底部的「继续」：进入快捷键一页。
     SetupNext,
     /// 「首次设置」快捷键一页底部的「返回」。
@@ -326,6 +326,7 @@ impl App {
             return;
         }
 
+        self.panels.tree.scans = Default::default();
         self.code_watch_host();
         self.apply_compact_folders();
         self.apply_tree_sort_order();
@@ -513,6 +514,7 @@ impl App {
         }
         self.editor.workspace = None;
         self.restore_terminal_layout(None);
+        self.panels.tree.scans = Default::default();
         self.prune_config_problems();
         self.code_watch_host();
         self.disk.restoring = None;
@@ -535,8 +537,6 @@ impl App {
     fn reset_folder_views(&mut self) {
         self.sync_terminal_labels();
         self.discard_debugging();
-        // 等文件树读好后要做的事（选中某一行等）属于旧目录。
-        self.panels.tree.scans.forget_follow_ups();
         // 输入框和浮层中保存的行号、路径属于旧目录，在新目录中无效。
         self.panels.name_input = None;
         self.bars.goto_input = None;
@@ -974,6 +974,8 @@ impl App {
             result.is_ok().then_some(ticket)
         };
         let Some(proxy) = self.link.proxy.clone() else {
+            // 没有事件循环时统一回调类型，避免为每种修改生成一份同步读写逻辑。
+            let change: Box<dyn FnOnce(&mut State)> = Box::new(change);
             let (state, result) = State::update(&path, &self.state, change);
             if let Some(ticket) = persisted(&result) {
                 self.observe_lsp_state(ticket, &state.lsp);
@@ -1051,7 +1053,7 @@ impl App {
             .is_some_and(|path| state.recent_alias(path) != self.state.recent_alias(path));
         let recent_changed = alias_changed || state.recent_display_changed(&self.state);
         let system_changed = system_recents_changed(&self.state, &state);
-        let plugins_changed = self.plugins_enabled() && self.state.plugin_approvals_changed(&state);
+        let plugins_changed = self.plugins_wanted() && self.state.plugin_approvals_changed(&state);
         let changelists_changed = self.state.changelists != state.changelists;
         self.state = state;
         if changelists_changed {
@@ -1172,17 +1174,7 @@ impl App {
             StartAction::Command(action) => {
                 self.run_action(action);
             }
-            StartAction::Module(module) => {
-                use winc_keymap::Module;
-                self.settings_toggle(match module {
-                    Module::Git => Setting::GitModule,
-                    Module::Terminal => Setting::TerminalModule,
-                    Module::Remote => Setting::RemoteModule,
-                    Module::Lsp => Setting::LspModule,
-                    Module::Plugins => Setting::PluginsModule,
-                    Module::Debug => Setting::DebugModule,
-                });
-            }
+            StartAction::Module(setting) => self.settings_toggle(setting),
             StartAction::Recent(index) => {
                 let Some(folder) = self.state.recent.get(index).cloned() else {
                     return;

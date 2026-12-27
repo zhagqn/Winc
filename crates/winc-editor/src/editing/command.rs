@@ -325,7 +325,9 @@ impl Document {
                 if self.grown.last().map(|&(_, to)| to) != Some(self.selection) {
                     self.grown.clear();
                 }
-                if let Some(next) = transform::expand_selection(&self.text, self.selection) {
+                let quoted = self.highlighter.quoted_brackets(&self.text);
+                let next = transform::expand_selection(&self.text, self.selection, quoted);
+                if let Some(next) = next {
                     self.grown.push((self.selection, next));
                     self.selection = next;
                 }
@@ -385,6 +387,13 @@ impl Document {
             command if command.is_edit() => {
                 if let Some(transaction) = self.transaction(&command, tab_width, auto_pairs, None) {
                     self.apply(transaction);
+                }
+            }
+            Command::JumpToBracket => {
+                let quoted = self.highlighter.quoted_brackets(&self.text);
+                let target = transform::jump_to_bracket(&self.text, self.selection.head, quoted);
+                if let Some(target) = target {
+                    self.selection = Selection::point(target);
                 }
             }
             command => {
@@ -537,9 +546,6 @@ impl Document {
             Command::DocStart { extend } => sel.moved_to(0, extend),
             Command::DocEnd { extend } => sel.moved_to(text.end_pos(), extend),
             Command::SelectAll => Selection::new(0, text.end_pos()),
-            Command::JumpToBracket => {
-                transform::jump_to_bracket(text, sel.head).map_or(sel, Selection::point)
-            }
             _ => sel,
         }
     }

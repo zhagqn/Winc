@@ -145,8 +145,6 @@ pub enum MenuTarget {
     Tool(Task, &'static str),
     /// 设置的语言服务器页中一种语言（语言 id）的第几个服务器（从 0 起，0 为主服务器）。
     LspServer(&'static str, usize),
-    /// 设置的语言服务器页中「服务器」一组下面的「添加语言…」。
-    AddLspLanguage,
     /// 状态栏中一个文档的缩进。
     Indent(DocumentId),
     /// 状态栏中一个文档的行尾。
@@ -209,6 +207,10 @@ pub enum MenuTarget {
     DebugVariable(String),
     /// 终端面板标签栏上可选的 shell。
     TerminalShells,
+    /// 辅助栏右上角「⋯」更多菜单：所在的停靠面板和当前显示的辅助标签。
+    TerminalMore(crate::app::terminal::Dock, Option<crate::app::AuxTab>),
+    /// 右侧窄栏竖向模式下顶栏左侧弹出的终端会话列表。
+    TerminalPicker,
     /// 弹出菜单时的仓库和选区，后续刷新不改变命令目标。
     CommitFile(PathBuf, Vec<PathBuf>),
     /// 提交视图改动列表里的一个分组标题行（勾选式下管理自定义变更列表）：仓库根目录与分组。

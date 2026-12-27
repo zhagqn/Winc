@@ -112,6 +112,7 @@ jobs:
       - run: node release/common/personal-version.mjs "${{ needs.version.outputs.version }}"
       - name: Configure updater
         env:
+          WINC_TELEMETRY_ENDPOINT: "off"
           WINC_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_UPDATE_PRIVATE_KEY }}
           WINC_UPDATE_CHANNEL_BASE: https://github.com/${{ github.repository }}/releases/latest/download
         run: node release/common/config.mjs --output "$RUNNER_TEMP/build-config.json"

@@ -176,6 +176,8 @@ impl App {
             ) = winc_layout::hit(&self.hits.open_editors, x, y)
         {
             MenuTarget::Tab(id)
+        } else if self.terminal_new_context_target(x, y) {
+            MenuTarget::TerminalShells
         } else if let Some((id, pane)) = self.terminal_tab_context_target(x, y) {
             MenuTarget::TerminalTab(id, pane)
         } else if let Some((id, block)) = self.terminal_context_target(x, y) {
@@ -337,7 +339,6 @@ impl App {
             }
             &MenuTarget::Font(setting) => font_menu(setting, self.font_value(setting).as_deref()),
             &MenuTarget::LspServer(id, slot) => self.lsp_server_menu(id, slot),
-            MenuTarget::AddLspLanguage => self.lsp_language_menu(),
             &MenuTarget::Tool(task, id) => {
                 let row = self.settings.tool_row(tool_setting(task, id));
                 let install = row.is_some_and(|r| !r.install.is_empty());
@@ -1153,17 +1154,90 @@ impl App {
                 }
                 entries
             }
-            MenuTarget::TerminalShells => {
-                let shells = self.terminal_menu_shells().len();
-                let mut entries: Vec<_> = (0..shells)
-                    .filter(|_| shells > 1)
-                    .map(|i| MenuEntry::Item(MenuCommand::NewTerminalShell(i), true))
-                    .collect();
-                if self.remote_enabled() {
-                    if !entries.is_empty() {
+            MenuTarget::TerminalShells => self.terminal_shell_menu_entries(),
+            MenuTarget::TerminalMore(dock, shown_aux) => {
+                if let Some(tab) = *shown_aux {
+                    let mut entries = vec![MenuEntry::Item(
+                        MenuCommand::MoveAuxTabs(!self.aux_tab_right(tab)),
+                        true,
+                    )];
+                    if tab == crate::app::AuxTab::Outline {
+                        entries.push(MenuEntry::Item(
+                            MenuCommand::MoveOutline(winc_config::OutlinePosition::Sidebar),
+                            true,
+                        ));
+                    }
+                    entries.push(MenuEntry::Separator);
+                    entries.push(MenuEntry::Item(MenuCommand::TerminalMaximize, true));
+                    entries
+                } else {
+                    let mut entries = Vec::new();
+                    if self.terminal_menu_shown() {
+                        let shells = self.terminal_shell_menu_entries();
+                        if !shells.is_empty() {
+                            entries.push(MenuEntry::Submenu(
+                                t!("terminal-shell-select").into(),
+                                shells,
+                            ));
+                            entries.push(MenuEntry::Separator);
+                        }
+                    }
+                    if !self.terminal.other_dock_in_use() {
+                        entries.push(MenuEntry::Item(MenuCommand::TerminalPosition(false), true));
+                        entries.push(MenuEntry::Item(MenuCommand::TerminalPosition(true), true));
                         entries.push(MenuEntry::Separator);
                     }
-                    entries.push(MenuEntry::Item(MenuCommand::NewSshTerminal, true));
+                    entries.push(MenuEntry::Item(
+                        MenuCommand::TerminalTabPosition(false),
+                        true,
+                    ));
+                    entries.push(MenuEntry::Item(
+                        MenuCommand::TerminalTabPosition(true),
+                        true,
+                    ));
+                    entries.push(MenuEntry::Separator);
+                    entries.push(MenuEntry::Item(MenuCommand::TerminalMaximize, true));
+                    if self.terminal.tab().is_some() {
+                        if !self
+                            .hits
+                            .terminal
+                            .iter()
+                            .any(|(_, hit)| *hit == crate::app::terminal::HeaderHit::Split)
+                        {
+                            entries.push(MenuEntry::Item(MenuCommand::SplitTerminal(None), true));
+                        }
+                        if self.terminal.other_dock_in_use() {
+                            entries.push(MenuEntry::Item(
+                                MenuCommand::MoveTerminalToDock(!self.dock_right(*dock)),
+                                true,
+                            ));
+                        }
+                        entries.push(MenuEntry::Item(MenuCommand::MoveTerminalToEditor, true));
+                        entries.push(MenuEntry::Item(MenuCommand::RenameTerminal, true));
+                        entries.push(MenuEntry::Item(MenuCommand::TerminalClear, true));
+                        entries.push(MenuEntry::Item(MenuCommand::TerminalFind, true));
+                    }
+                    entries
+                }
+            }
+            MenuTarget::TerminalPicker => {
+                let mut entries = Vec::new();
+                for (i, tab) in self.terminal.tabs.iter().enumerate() {
+                    if i > 0 && (tab.pane_count() > 1 || self.terminal.tabs[i - 1].pane_count() > 1)
+                    {
+                        entries.push(MenuEntry::Separator);
+                    }
+                    let count = tab.pane_count();
+                    if count <= 1 {
+                        entries.push(MenuEntry::Item(MenuCommand::PickTerminal(i, None), true));
+                    } else {
+                        for at in 0..count {
+                            entries.push(MenuEntry::Item(
+                                MenuCommand::PickTerminal(i, Some(at)),
+                                true,
+                            ));
+                        }
+                    }
                 }
                 entries
             }
@@ -1331,7 +1405,9 @@ impl App {
             | MenuTarget::MarkdownBlock(..)
             | MenuTarget::LogCommit(_)
             | MenuTarget::LogCommits(_) => Context::Editor,
-            MenuTarget::Terminal(..) | MenuTarget::TerminalTab(..) => Context::Terminal,
+            MenuTarget::Terminal(..)
+            | MenuTarget::TerminalTab(..)
+            | MenuTarget::TerminalMore(_, None) => Context::Terminal,
             MenuTarget::SearchResult(..) | MenuTarget::SearchDock(_) => Context::Panel,
             MenuTarget::CommitFile(..)
             | MenuTarget::CommitGroup(..)
@@ -1347,6 +1423,7 @@ impl App {
             target,
             MenuTarget::CommitButton
                 | MenuTarget::TabList
+                | MenuTarget::TerminalMore(..)
                 | MenuTarget::LatexProblems
                 | MenuTarget::Locale
                 | MenuTarget::NamedTheme(_)
@@ -1428,10 +1505,10 @@ impl App {
         // 菜单项是否打勾、显示什么取决于目标，因此先记录目标，再准备菜单项。
         let (branches, stashes) = match target {
             MenuTarget::BranchOps(_) | MenuTarget::CommitMore => {
-                (self.git.branches.clone(), self.git.stashes.clone())
+                (self.git.branches.to_vec(), self.git.stashes.clone())
             }
             MenuTarget::LogCommit(_) | MenuTarget::HistoryCommit(_) => {
-                (self.git.branches.clone(), Vec::new())
+                (self.git.branches.to_vec(), Vec::new())
             }
             MenuTarget::StashRow(_) | MenuTarget::StashList => {
                 (Vec::new(), self.git.stashes.clone())
@@ -1525,5 +1602,21 @@ impl App {
                 self.end_pane_hold_after_press();
             }
         }
+    }
+
+    /// 生成终端可选 Shell 与 SSH 终端菜单项，供右键「+」与「⋯ → 选择 Shell」复用。
+    fn terminal_shell_menu_entries(&self) -> Vec<MenuEntry> {
+        let shells = self.terminal_menu_shells().len();
+        let mut entries: Vec<_> = (0..shells)
+            .filter(|_| shells > 1)
+            .map(|i| MenuEntry::Item(MenuCommand::NewTerminalShell(i), true))
+            .collect();
+        if self.remote_enabled() {
+            if !entries.is_empty() {
+                entries.push(MenuEntry::Separator);
+            }
+            entries.push(MenuEntry::Item(MenuCommand::NewSshTerminal, true));
+        }
+        entries
     }
 }

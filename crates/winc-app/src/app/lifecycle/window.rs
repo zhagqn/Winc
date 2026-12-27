@@ -102,6 +102,9 @@ impl App {
     /// 全屏；否则先退出全屏，完成后再隐藏（[`App::finish_hiding`]）。
     pub(in crate::app) fn hide_window(&mut self) {
         self.window.hidden = true;
+        // 隐藏后窗口可能随即移除，不再收到失去焦点的事件。
+        #[cfg(target_os = "macos")]
+        self.withdraw_selection();
         #[cfg(target_os = "macos")]
         if let Some(window) = (self.window.handle.as_ref()).filter(|w| w.fullscreen().is_some())
             && (self.link.shared.others() || self.link.traffic_lights.is_some())
@@ -729,6 +732,12 @@ impl App {
         self.frame.presented += 1;
 
         let loading = self.editor.active().is_some_and(|d| d.is_pending());
+        if self.frame.presented >= 2 && !loading && !self.frame.bench.silent() {
+            crate::telemetry::start(
+                self.config.telemetry_enabled,
+                self.store.state_path.as_deref(),
+            );
+        }
         let next = (self.frame.bench).on_present(self.frame.presented, elapsed, loading);
         match next {
             Next::Continue => {}

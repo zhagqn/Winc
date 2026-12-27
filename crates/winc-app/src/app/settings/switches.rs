@@ -52,6 +52,7 @@ impl App {
             Setting::ItalicComments => self.italic_comments(),
             Setting::WheelZoom => self.config.wheel_zoom != Some(false),
             Setting::HttpResponseBeside => self.config.http_split_response == Some(true),
+            Setting::OpenPlacesBeside => self.config.open_places_beside != Some(false),
             Setting::Outline => self.config.outline != Some(false),
             Setting::LineNumbers => self.line_numbers_shown(),
             Setting::DiffInline => self.config.diff_inline == Some(true),
@@ -98,6 +99,7 @@ impl App {
             Setting::GitModule => self.git_enabled(),
             Setting::ProxyGit => self.config.network_proxy_git != Some(false),
             Setting::ProxyAi => self.config.network_proxy_ai != Some(false),
+            Setting::Telemetry => self.config.telemetry_enabled != Some(false),
             Setting::GitConfirmPush => self.config.git_confirm_push != Some(false),
             Setting::GitRememberCredentials => self.config.git_remember_credentials != Some(false),
             Setting::GitTrustAllRepositories => {
@@ -118,11 +120,10 @@ impl App {
             Setting::TerminalModule => self.terminal_enabled(),
             Setting::TerminalTmux => self.config.terminal_tmux == Some(true),
             Setting::RemoteModule => self.remote_enabled(),
-            Setting::LspModule => self.lsp_enabled(),
             Setting::PluginsModule => self.plugins_enabled(),
-            Setting::DebugModule => self.debug_enabled(),
             Setting::PluginCheckUpdates => self.config.plugins_check_updates != Some(false),
             Setting::Plugin(index) | Setting::PluginHeader(index) => self.plugin_on(index),
+            Setting::PluginOwnSettings(plugin) => self.plugin_settings_own(plugin),
             Setting::PluginFilePage(_, row) => (self.settings.listed.plugin_file_page(row))
                 .is_some_and(|line| self.state.file_page_on(&line.plugin, &line.page)),
             Setting::PluginValue(..) => {
@@ -259,6 +260,7 @@ impl App {
             Setting::ItalicComments => self.config.editor_italic_comments = Some(on),
             Setting::WheelZoom => self.config.wheel_zoom = Some(on),
             Setting::HttpResponseBeside => self.config.http_split_response = Some(on),
+            Setting::OpenPlacesBeside => self.config.open_places_beside = Some(on),
             Setting::Outline => self.config.outline = Some(on),
             Setting::LineNumbers => self.config.line_numbers = Some(on),
             Setting::DiffInline => self.config.diff_inline = Some(on),
@@ -317,6 +319,10 @@ impl App {
                 self.config.network_proxy_ai = Some(on);
                 winc_editor::proxy::configure(&self.config);
             }
+            Setting::Telemetry => {
+                self.config.telemetry_enabled = Some(on);
+                crate::telemetry::set_enabled(on);
+            }
             Setting::GitConfirmPush => self.config.git_confirm_push = Some(on),
             Setting::GitRememberCredentials => {
                 self.config.git_remember_credentials = Some(on);
@@ -338,32 +344,19 @@ impl App {
                 self.config.git_generate_commit_message = Some(on);
                 self.sync_ai_commit_visibility();
             }
-            Setting::TerminalModule => {
-                self.config.terminal_enabled = Some(on);
-                // 调试在终端中运行程序，终端关闭时一并关闭。
-                if !on && self.config.debug_enabled.is_some() {
-                    self.config.debug_enabled = Some(false);
-                }
-            }
+            Setting::TerminalModule => self.config.terminal_enabled = Some(on),
             Setting::RemoteModule => self.config.remote_enabled = Some(on),
-            Setting::LspModule => self.config.lsp_enabled = Some(on),
             Setting::PluginsModule => {
                 if !on && self.keep_editing_pages_anywhere(None) {
                     return;
                 }
                 self.config.plugins_enabled = Some(on);
             }
-            Setting::DebugModule => {
-                self.config.debug_enabled = Some(on);
-                if on && !self.terminal_enabled() {
-                    self.config.terminal_enabled = Some(true);
-                    self.reload_run_configs();
-                }
-            }
             Setting::PluginCheckUpdates => self.config.plugins_check_updates = Some(on),
             Setting::Plugin(index) | Setting::PluginHeader(index) => {
                 return self.set_plugin(index, on);
             }
+            Setting::PluginOwnSettings(plugin) => return self.set_plugin_settings_own(plugin, on),
             Setting::PluginFilePage(_, row) => return self.set_file_page_on(row, on),
             Setting::PluginValue(..) => {
                 return self.set_plugin_value(setting, winc_config::Json::Bool(on));
@@ -505,12 +498,9 @@ impl App {
         }
         if matches!(
             setting,
-            Setting::PluginsModule | Setting::PluginCheckUpdates
+            Setting::PluginsModule | Setting::PluginCheckUpdates | Setting::TerminalModule
         ) {
             self.plugins_config_changed();
-        }
-        if setting == Setting::LspModule {
-            self.lsp_module_changed();
         }
         if setting == Setting::SystemTitleBar {
             self.sync_title_bar();
@@ -522,8 +512,6 @@ impl App {
                 self.stop_terminal();
             }
             self.reload_run_configs();
-        }
-        if matches!(setting, Setting::TerminalModule | Setting::DebugModule) {
             self.debug_module_changed();
         }
         if matches!(
