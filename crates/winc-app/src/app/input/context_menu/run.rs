@@ -849,8 +849,16 @@ impl App {
             MenuTarget::TerminalMore(dock, shown_aux) => match command {
                 MenuCommand::NewTerminalShell(i) => self.new_terminal_with_shell(i),
                 MenuCommand::NewSshTerminal => self.open_terminal_host_picker(),
-                MenuCommand::TerminalPosition(right) => self.set_terminal_position(right),
-                MenuCommand::TerminalTabPosition(right) => self.set_terminal_tab_position(right),
+                MenuCommand::TerminalPosition(right) if right != self.terminal_right() => {
+                    self.toggle_terminal_position();
+                }
+                MenuCommand::TerminalTabPosition(right)
+                    if right != self.terminal_vertical_tabs() =>
+                {
+                    self.window.terminal_vertical_tabs = Some(right);
+                    self.relayout();
+                    self.request_redraw();
+                }
                 MenuCommand::MoveAuxTabs(right) => {
                     if let Some(tab) = shown_aux {
                         self.move_aux_tab(tab, right);

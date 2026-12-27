@@ -53,6 +53,63 @@ pub(super) fn add_tab(app: &mut App, process: &str, bytes: &str) -> winc_pty::Te
 pub(super) use super::click;
 
 #[test]
+fn terminal_more_positions_only_change_the_current_window() {
+    let mut app = blank_app(true);
+    let mut other = blank_app(true);
+    app.terminal.width = 540.0;
+    show_terminal(&mut app, "$ ");
+    show_terminal(&mut other, "$ ");
+    let defaults = app.config.clone();
+    let revision = app.store.config_rev;
+    let open_more = |app: &mut App| {
+        paint(app);
+        app.open_terminal_more_menu();
+        assert!(matches!(
+            app.overlays.context_menu.as_ref().map(|menu| &menu.target),
+            Some(MenuTarget::TerminalMore(..))
+        ));
+    };
+
+    for right in [true, false] {
+        open_more(&mut app);
+        app.run_menu_command(MenuCommand::TerminalPosition(right));
+        assert_eq!(app.terminal_right(), right);
+        assert_eq!(app.store.config_rev, revision);
+        open_more(&mut app);
+        assert!(app.menu_checked(MenuCommand::TerminalPosition(right)));
+        app.run_menu_command(MenuCommand::TerminalTabPosition(right));
+        assert_eq!(app.terminal_vertical_mode(), right);
+        assert_eq!(app.terminal_tab_list().is_some(), right);
+        assert_eq!(app.store.config_rev, revision);
+        assert_eq!(app.config, defaults);
+        open_more(&mut app);
+        assert!(app.menu_checked(MenuCommand::TerminalTabPosition(right)));
+        app.run_menu_command(MenuCommand::TerminalPosition(right));
+        assert_eq!(app.terminal_right(), right);
+        assert!(!other.terminal_right() && !other.terminal_vertical_mode());
+    }
+
+    for (target, command) in [
+        (
+            MenuTarget::TerminalPosition,
+            MenuCommand::TerminalPosition(true),
+        ),
+        (
+            MenuTarget::TerminalTabPosition,
+            MenuCommand::TerminalTabPosition(true),
+        ),
+    ] {
+        app.open_context_menu(target.clone(), (0.0, 0.0));
+        app.run_menu_command(command);
+        app.open_context_menu(target, (0.0, 0.0));
+        assert!(app.menu_checked(command));
+        other.apply_saved_config(app.config.clone());
+    }
+    assert!(!app.terminal_right() && !app.terminal_vertical_mode());
+    assert!(other.terminal_right() && other.terminal_vertical_mode());
+}
+
+#[test]
 fn panel_sizes_and_terminal_position_stay_in_their_window() {
     let dir = sample_folder("window-panel-sizes");
     let open = || {

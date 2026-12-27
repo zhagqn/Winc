@@ -27,9 +27,16 @@ pub(crate) fn list_width(card_w: f32, wanted: f32) -> f32 {
 }
 
 impl App {
+    pub(crate) fn terminal_vertical_tabs(&self) -> bool {
+        self.window
+            .terminal_vertical_tabs
+            .or(self.config.terminal_vertical_tabs)
+            .unwrap_or(false)
+    }
+
     /// 当前是否处于竖向终端标签模式（不含编辑器终端）。
     pub(crate) fn terminal_vertical_mode(&self) -> bool {
-        self.config.terminal_vertical_tabs == Some(true) && !self.terminal_in_editor()
+        self.terminal_vertical_tabs() && !self.terminal_in_editor()
     }
 
     /// 一栏在 `card` 时竖向列表是否因宽度不足折叠为顶栏下拉会话选择器。
@@ -46,7 +53,7 @@ impl App {
             .terminal
             .strip
             .position
-            .share(self.config.terminal_vertical_tabs == Some(true));
+            .share(self.terminal_vertical_tabs());
         if shown <= 0.0 {
             return None;
         }

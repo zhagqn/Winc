@@ -318,7 +318,7 @@ fn draw_group(app: &mut App, frame: &mut Frame<'_>, card: Rect) {
         .terminal
         .strip
         .position
-        .opacity(app.config.terminal_vertical_tabs == Some(true));
+        .opacity(app.terminal_vertical_tabs());
     if opacity > 0.0 {
         frame.with_opacity(opacity, |frame| list::draw_list(app, frame));
     }

@@ -180,7 +180,7 @@ impl Strip {
 impl App {
     /// 排版前记录标签位置变化：先按显示比例让出宽度，内容使用与侧栏相同的淡入、淡出曲线。
     pub(crate) fn note_terminal_tab_position(&mut self) {
-        let vertical = self.config.terminal_vertical_tabs == Some(true);
+        let vertical = self.terminal_vertical_tabs();
         let animate = self.animations_on();
         let position = &self.terminal.strip.position;
         let clock = if animate
