@@ -394,6 +394,8 @@ pub struct TerminalSession {
     pub shells: Vec<String>,
     /// tmux 会话名，和 `tabs` 一一对应；空的是普通终端。
     pub tmux_sessions: Vec<String>,
+    /// 每个拆分标签的布局只记在它第一个 shell 的位置；空缺处按原有标签顺序恢复。
+    pub splits: Vec<Option<TerminalLayout>>,
     /// 各标签最近输出的保存文件名（见 [`terminal_outputs_dir`]），和 `tabs` 一一对应；空的是没有
     /// 保存，比 `tabs` 短时后面的都没有。
     pub outputs: Vec<String>,
@@ -1582,7 +1584,7 @@ pub use sections::SessionSection;
 use session::read_session;
 pub use sizes::PanelSizes;
 use terminal::terminal_groups_json;
-pub use terminal::{TerminalEditor, TerminalGroup};
+pub use terminal::{TerminalEditor, TerminalGroup, TerminalLayout};
 
 #[cfg(test)]
 mod tests;

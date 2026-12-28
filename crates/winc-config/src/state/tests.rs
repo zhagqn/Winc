@@ -86,6 +86,56 @@ fn an_unreadable_or_damaged_file_is_not_overwritten_with_an_empty_state() {
 }
 
 #[test]
+fn terminal_splits_never_consume_shells_outside_their_group() {
+    let split =
+        r#"{"axis":"row","children":[{"share":1,"layout":true},{"share":2,"layout":false}]}"#;
+    let text = format!(
+        r#"{{"session":{{"folder":"/p","files":[],"terminal":{{
+        "tabs":["/p","/p","/p","/p","/p","/p"],
+        "groups":[{{"tabs":1}},{{"tabs":3}},{{"tabs":2,"editor":{{"pane":0,"tab":0}}}}],
+        "splits":[{split},{split},{split},{split},{split}]
+    }}}}}}"#
+    );
+    let state = State::parse(&text);
+    let session = state
+        .session_for(Path::new("/p"))
+        .unwrap()
+        .terminal
+        .as_ref()
+        .unwrap();
+    assert_eq!(session.tabs.len(), 6);
+    let counts: Vec<_> = session
+        .splits
+        .iter()
+        .map(|layout| layout.as_ref().map_or(0, TerminalLayout::pane_count))
+        .collect();
+    assert_eq!(counts, [0, 2, 0, 0, 2]);
+    let invalid = State::parse(&text.replace("row", "invalid"));
+    let session = invalid
+        .session_for(Path::new("/p"))
+        .unwrap()
+        .terminal
+        .as_ref()
+        .unwrap();
+    assert!(session.splits.is_empty());
+    assert_eq!(session.tabs.len(), 6);
+    assert!(!invalid.to_json().contains("\"splits\""));
+}
+
+#[test]
+fn terminal_split_depth_is_bounded_before_writing_state() {
+    let nested = |child| TerminalLayout::Split {
+        column: None,
+        children: vec![(1.0, child), (1.0, TerminalLayout::Pane { active: false })],
+    };
+    let layout = (0..32).fold(TerminalLayout::Pane { active: true }, |child, _| {
+        nested(child)
+    });
+    assert!(layout.json(0).is_some());
+    assert!(nested(layout).json(0).is_none());
+}
+
+#[test]
 fn terminal_tmux_sessions_keep_their_tab_positions() {
     let folder = Path::new("/p");
     let mut state = State::default();

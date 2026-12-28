@@ -94,6 +94,151 @@ fn exited_shells_and_a_crashed_helper_restart() {
 }
 
 #[test]
+fn terminal_splits_survive_project_restart_and_lazy_restore() {
+    use winc_config::{Session, TerminalSession};
+    use winc_editor::panes::Axis;
+
+    let folder = Path::new("/tmp");
+    let open = |session: &TerminalSession| {
+        let mut app = blank_app(false);
+        app.config.terminal_enabled = Some(true);
+        app.attach_idle_helper();
+        app.restore_terminal(session);
+        app.relayout();
+        app
+    };
+    let mut app = open(&TerminalSession {
+        tabs: vec![folder.to_owned(); 3],
+        names: vec!["before".into(), "left".into(), "after".into()],
+        active: 1,
+        open: true,
+        ..TerminalSession::default()
+    });
+    app.split_terminal(None);
+    app.terminal.tab_mut().unwrap().name = "upper".into();
+    app.split_terminal(Some(Axis::Column));
+    app.terminal.tab_mut().unwrap().name = "lower".into();
+    app.focus_terminal_pane(1);
+    app.drag_terminal_split(0, (420.0, 0.0));
+    let lines = |app: &App| {
+        app.terminal_pane_dividers()
+            .into_iter()
+            .map(|divider| divider.line)
+            .collect::<Vec<_>>()
+    };
+    let expected = lines(&app);
+    assert_eq!(expected.len(), 2);
+    let mut state = State::default();
+    state.set_session(Session {
+        folder: folder.to_owned(),
+        terminal: app.terminal_session_with_tabs(&[]),
+        ..Session::default()
+    });
+    let state = State::parse(&state.to_json());
+    let saved = state
+        .session_for(folder)
+        .unwrap()
+        .terminal
+        .as_ref()
+        .unwrap();
+    assert_eq!(saved.names, ["before", "left", "upper", "lower", "after"]);
+    let mut reopened = open(saved);
+    assert_eq!(reopened.terminal.tabs.len(), 3);
+    assert_eq!(reopened.terminal.tab().unwrap().name, "upper");
+    assert_eq!(reopened.terminal.tab().unwrap().pane_at(), 1);
+    assert_eq!(lines(&reopened), expected);
+    let round_trip = reopened.terminal_session_with_tabs(&[]).unwrap();
+    assert_eq!(round_trip.names, saved.names);
+    assert_eq!(round_trip.splits, saved.splits);
+    reopened.terminal_helper_gone();
+    reopened.attach_idle_helper();
+    reopened.restart_terminal_tab();
+    assert_eq!(
+        reopened.terminal_session_with_tabs(&[]).unwrap(),
+        round_trip
+    );
+    assert_eq!(lines(&reopened), expected);
+    reopened.toggle_terminal_position();
+    assert!(
+        reopened
+            .terminal_pane_dividers()
+            .iter()
+            .all(|divider| divider.column)
+    );
+
+    let mut hidden = round_trip;
+    hidden.open = false;
+    let waiting = open(&hidden);
+    assert!(waiting.terminal.tabs.is_empty());
+    assert_eq!(waiting.terminal_session_with_tabs(&[]), Some(hidden));
+}
+
+#[test]
+fn partial_editor_split_keeps_all_shells() {
+    let state = State::parse(
+        r#"{"session":{"folder":"/tmp","files":[],"terminal":{
+        "tabs":["/tmp","/tmp","/tmp"],"names":["one","two","three"],
+        "groups":[{"tabs":3,"editor":{"pane":0,"tab":0,"active":true}}],
+        "splits":[null,{"axis":"row","children":[{"share":1,"layout":true},{"share":1,"layout":false}]}]
+    }}}"#,
+    );
+    let session = state.session_for(Path::new("/tmp")).unwrap();
+    let mut app = blank_app(false);
+    app.config.terminal_enabled = Some(true);
+    app.attach_idle_helper();
+    app.restore_terminal(session.terminal.as_ref().unwrap());
+    app.relayout();
+    let saved = app.terminal_session_with_tabs(&[]).unwrap();
+    assert_eq!(saved.names, ["one", "two", "three"]);
+    assert!(saved.groups[0].editor.is_some());
+}
+
+#[test]
+fn split_tmux_sessions_stay_together_without_merging_adjacent_tabs() {
+    use winc_editor::panes::Axis;
+
+    let mut app = blank_app(false);
+    app.config.terminal_tmux = Some(true);
+    show_terminal(&mut app, "");
+    let size = app.terminal_size();
+    let pane = |id: u16| {
+        let mut tab = TermTab::new(id, size);
+        tab.tmux_session = Some(format!("winc-pane-{id}"));
+        tab
+    };
+    let root = &mut app.terminal.tabs[0];
+    root.insert_pane(pane(2), Some(Axis::Row));
+    root.insert_pane(pane(3), Some(Axis::Row));
+    root.rotate_pane(1);
+    app.terminal.tabs.push(pane(4));
+    app.terminal.active = 1;
+    let saved = app.standalone_tmux_session(&[]).unwrap();
+    assert_eq!(
+        saved.tmux_sessions,
+        ["winc-pane-2", "winc-pane-3", "winc-pane-4"]
+    );
+    let mut reopened = blank_app(false);
+    reopened.config = app.config.clone();
+    reopened.config.terminal_shell = Some("/bin/bash".into());
+    reopened.attach_idle_helper();
+    reopened.restore_terminal(&saved);
+    reopened.relayout();
+    assert_eq!(reopened.terminal.tabs.len(), 2);
+    assert_eq!(reopened.terminal.active, 1);
+    assert_eq!(reopened.terminal.tabs[0].pane_count(), 2);
+    assert_eq!(reopened.terminal.tabs[0].pane_at(), 0);
+    if terminal::tmux_installed() {
+        assert_eq!(
+            reopened
+                .terminal_session_with_tabs(&[])
+                .unwrap()
+                .tmux_sessions,
+            saved.tmux_sessions
+        );
+    }
+}
+
+#[test]
 fn tmux_tabs_are_unique_across_windows_and_reuse_saved_sessions() {
     if !terminal::tmux_installed() {
         return;

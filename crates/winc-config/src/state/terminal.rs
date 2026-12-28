@@ -4,6 +4,126 @@ use std::collections::BTreeMap;
 
 use crate::json::Json;
 
+/// 标签内的拆分树，叶子按排列顺序对应现场里连续的 shell，不保存运行时编号。
+#[derive(Debug, Clone, PartialEq)]
+pub enum TerminalLayout {
+    /// 单个终端。
+    Pane {
+        /// 是否为该标签内的前台终端。
+        active: bool,
+    },
+    /// 同一行或一列中的子块。
+    Split {
+        /// 上下排列为真，左右排列为假，未指定时跟随停靠方向。
+        column: Option<bool>,
+        /// 各块的相对份额和布局。
+        children: Vec<(f32, Self)>,
+    },
+}
+
+impl TerminalLayout {
+    const MAX_DEPTH: usize = 32;
+
+    /// 该布局占用的连续 shell 数。
+    pub fn pane_count(&self) -> usize {
+        match self {
+            Self::Pane { .. } => 1,
+            Self::Split { children, .. } => {
+                children.iter().map(|(_, child)| child.pane_count()).sum()
+            }
+        }
+    }
+
+    pub(super) fn json(&self, depth: usize) -> Option<Json> {
+        if depth > Self::MAX_DEPTH {
+            return None;
+        }
+        match self {
+            Self::Pane { active } => Some(Json::Bool(*active)),
+            Self::Split { column, children } => {
+                let axis = match column {
+                    Some(true) => "column",
+                    Some(false) => "row",
+                    None => "auto",
+                };
+                let parts = children.iter().map(|(share, child)| {
+                    Some(Json::object([
+                        ("share", Json::Number(f64::from(*share))),
+                        ("layout", child.json(depth + 1)?),
+                    ]))
+                });
+                Some(Json::object([
+                    ("axis", Json::String(axis.into())),
+                    ("children", Json::Array(parts.collect::<Option<_>>()?)),
+                ]))
+            }
+        }
+    }
+
+    fn read(value: &Json, depth: usize) -> Option<Self> {
+        if depth > Self::MAX_DEPTH {
+            return None;
+        }
+        if let Some(active) = value.as_bool() {
+            return Some(Self::Pane { active });
+        }
+        let column = match value.get("axis")?.as_str()? {
+            "column" => Some(true),
+            "row" => Some(false),
+            "auto" => None,
+            _ => return None,
+        };
+        let children = value.get("children")?.as_array()?;
+        if children.len() < 2 {
+            return None;
+        }
+        let children = children
+            .iter()
+            .map(|part| {
+                let share = part.get("share")?.as_number()? as f32;
+                if !share.is_finite() || share <= 0.0 {
+                    return None;
+                }
+                Some((share, Self::read(part.get("layout")?, depth + 1)?))
+            })
+            .collect::<Option<_>>()?;
+        Some(Self::Split { column, children })
+    }
+}
+
+pub(super) fn read_terminal_splits(
+    value: &BTreeMap<String, Json>,
+    groups: &[TerminalGroup],
+    tabs: usize,
+) -> Vec<Option<TerminalLayout>> {
+    let Some(splits) = value.get("splits").and_then(Json::as_array) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    let mut groups = groups.iter();
+    let mut group = None;
+    let mut end = 0;
+    let mut at = 0;
+    while at < tabs && at < splits.len() {
+        if at == end {
+            group = groups.next();
+            end += group.map_or(tabs, |group| group.tabs);
+        }
+        if let Some(layout @ TerminalLayout::Split { .. }) = TerminalLayout::read(&splits[at], 0)
+            && let count = layout.pane_count()
+            && count <= end - at
+            && group.is_none_or(|group| group.editor.is_none() || count == group.tabs)
+        {
+            result.resize(at, None);
+            result.push(Some(layout));
+            at += count;
+        } else {
+            at += 1;
+        }
+    }
+    result
+}
+
 /// 现场里终端的一栏；编辑器中的一个终端标签也占一栏。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TerminalGroup {

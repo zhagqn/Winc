@@ -404,6 +404,9 @@ impl TerminalPanel {
             if i < self.want_groups.len() {
                 self.want_groups.remove(i);
             }
+            if i < self.want_splits.len() {
+                self.want_splits.remove(i);
+            }
             if i < self.want_names.len() {
                 self.want_names.remove(i);
             }

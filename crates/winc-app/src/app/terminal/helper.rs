@@ -313,6 +313,7 @@ impl App {
             // 程序由用户决定是否再次运行。
             let focused = t.tab().map(|tab| tab.id);
             let (mut wanted, mut columns, mut active) = (Vec::new(), Vec::new(), 0);
+            t.want_splits.clear();
             for at in 0..t.group_count() {
                 let tabs = match t.groups.get_mut(at) {
                     Some(group) if at != t.group_at => {
@@ -321,20 +322,22 @@ impl App {
                     }
                     _ => std::mem::take(&mut t.tabs),
                 };
-                // 拆分出的终端各自重开成一个标签，按原来的排列顺序。
-                let shells = tabs.into_iter().flat_map(|mut tab| {
-                    let split = tab.split.take();
-                    let (mut panes, at) =
-                        split.map_or((Vec::new(), 0), |split| (split.others, split.at));
-                    panes.insert(at, tab);
-                    panes
-                });
-                for tab in shells.filter(|tab| tab.run.is_none()) {
-                    if Some(tab.id) == focused {
-                        active = wanted.len();
+                for mut tab in tabs {
+                    if let Some(layout) = tab.saved_split(false) {
+                        t.want_splits.resize(wanted.len(), None);
+                        t.want_splits.push(Some(layout));
                     }
-                    columns.push(at);
-                    wanted.push(tab);
+                    let split = tab.split.take();
+                    let (mut panes, pane_at) =
+                        split.map_or((Vec::new(), 0), |split| (split.others, split.at));
+                    panes.insert(pane_at, tab);
+                    for tab in panes.into_iter().filter(|tab| tab.run.is_none()) {
+                        if Some(tab.id) == focused {
+                            active = wanted.len();
+                        }
+                        columns.push(at);
+                        wanted.push(tab);
+                    }
                 }
             }
             t.want_active = Some(active);
@@ -656,11 +659,11 @@ impl App {
             let intos = std::mem::take(&mut t.want_into);
             let editors = std::mem::take(&mut t.want_editor);
             let columns = std::mem::take(&mut t.want_groups);
+            let splits = std::mem::take(&mut t.want_splits);
+            let mut restoring = None;
             let outputs = std::mem::take(&mut t.want_outputs);
             // 等着送的输入给建好以后要看的那个标签：新建的（排在最后），或者重开时原来看的那个。
-            let target = t
-                .want_active
-                .unwrap_or(t.tab_count() + t.want.len().saturating_sub(1));
+            let target = t.want_active.unwrap_or(t.want.len().saturating_sub(1));
             // 同时新建的标签共用一次读取的结果。
             let base = winc_backend::local::environment();
             let tmux = std::cell::LazyCell::new(tmux_path);
@@ -762,7 +765,7 @@ impl App {
                 };
                 channel::start(client, launch.remote, spawn);
                 let mut typed = false;
-                if t.tab_count() == target
+                if i == target
                     && let Some(bytes) = t.pending_input.take()
                 {
                     typed = true;
@@ -787,6 +790,17 @@ impl App {
                 // shell 报告当前目录之前先记下启动目录：此时重启标签或保存现场仍回到这里，
                 // 远端的终端不会因目录为空而换成本机的 shell。
                 tab.cwd = dir;
+                if let Some(Some(layout)) = splits.get(i) {
+                    restoring = Some((layout, layout.pane_count(), Vec::new()));
+                }
+                if let Some((layout, count, mut panes)) = restoring.take() {
+                    panes.push(tab);
+                    if panes.len() < count {
+                        restoring = Some((layout, count, panes));
+                        continue;
+                    }
+                    tab = TermTab::from_split(panes, layout);
+                }
                 // 拆分出的终端加进原来的标签，排在前台终端的后面并成为前台。
                 let into = intos
                     .get(i)

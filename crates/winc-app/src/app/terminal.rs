@@ -52,7 +52,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use cpui_render::{Color, Rect};
-use winc_config::{OptionAsMeta, TerminalGroup, TerminalSession};
+use winc_config::{OptionAsMeta, TerminalGroup, TerminalLayout, TerminalSession};
 use winc_i18n::t;
 use winc_pty::client::{Client, Poll};
 use winc_pty::input::{self, Key as TermKey, Mods};
@@ -278,6 +278,7 @@ pub(crate) struct TerminalPanel {
     /// `want` 里各标签要放进第几栏（恢复现场、辅助进程退出后重开时），和 `want` 一一对应；
     /// 数量不足的部分放进正在用的一栏。
     want_groups: Vec<usize>,
+    want_splits: Vec<Option<TerminalLayout>>,
     /// 等辅助进程准备好、知道面板尺寸以后要新建的标签：各自的工作目录（空的是默认目录）。
     pub want: Vec<Vec<u8>>,
     /// 下一个新 shell 的拆分来源和方向，方向为空时跟随停靠位置。
@@ -739,6 +740,7 @@ impl App {
         t.drag_opened = false;
         t.other = DockState::default();
         t.want_groups.clear();
+        t.want_splits.clear();
         t.want.clear();
         t.want_names.clear();
         t.want_shells.clear();

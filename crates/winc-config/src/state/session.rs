@@ -9,7 +9,7 @@ use super::file_pages::{page_tabs_json, read_page_tabs};
 use super::places::read_views;
 use super::repositories::read_repositories;
 use super::sections::{read_sections, sections_json};
-use super::terminal::read_terminal_groups;
+use super::terminal::{read_terminal_groups, read_terminal_splits};
 use super::{
     Json, Session, Tab, TerminalSession, panes_json, read_panes, repositories_json,
     terminal_groups_json, window_frame, window_json,
@@ -98,6 +98,15 @@ pub(super) fn session_json(session: &Session) -> Json {
         }
         if let Some(groups) = terminal_groups_json(&t.groups) {
             fields.push(("groups", groups));
+        }
+        if !t.splits.is_empty() {
+            let splits = t.splits.iter().map(|layout| {
+                layout
+                    .as_ref()
+                    .and_then(|layout| layout.json(0))
+                    .unwrap_or(Json::Null)
+            });
+            fields.push(("splits", Json::Array(splits.collect())));
         }
         items.push(("terminal", Json::object(fields)));
     }
@@ -289,12 +298,14 @@ pub(super) fn read_session(
             outputs.map(str::to_owned).collect()
         });
         let groups = read_terminal_groups(t, tabs.len());
+        let splits = read_terminal_splits(t, &groups, tabs.len());
         (!tabs.is_empty()).then(|| TerminalSession {
             active: number("active").map_or(0, |n| (n as usize).min(tabs.len() - 1)),
             tabs,
             names: names.unwrap_or_default(),
             shells: shells.unwrap_or_default(),
             tmux_sessions: tmux_sessions.unwrap_or_default(),
+            splits,
             outputs: outputs.unwrap_or_default(),
             open: t.get("open").and_then(Json::as_bool).unwrap_or(false),
             maximized: t.get("maximized").and_then(Json::as_bool).unwrap_or(false),
