@@ -7,7 +7,8 @@ set -- new-session -A -s "$session" "$@" \
   \; set-option -t "=$session:" status off \
   \; set-option -t "=$session:" status-interval 1 \
   \; set-option -t "=$session:" set-titles-string "$title" \
-  \; set-option -t "=$session:" set-titles on
+  \; set-option -t "=$session:" set-titles on \
+  \; if-shell -F -t "=$session:" '#{==:#{prefix},C-b}' 'set-option prefix C-]'
 case $("$tmux" list-commands set-hook 2>/dev/null) in
   'set-hook '*'[-B '*)
     set -- "$@" \; set-hook -t "=$session:" -B "@winc-title::$title" 'refresh-client -S'

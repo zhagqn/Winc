@@ -299,6 +299,7 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
         shell
     };
     let _server = Server(&wrapper);
+    let prefix = || run_tmux(&["display-message", "-p", "-t", "=winc-test:", "#{prefix}"]);
     let wait_title = |shell: &mut Shell, expected: &str| {
         shell.client.until(|_, message| {
             matches!(message,
@@ -307,6 +308,7 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
         });
     };
     let mut first = start();
+    assert_eq!(prefix(), b"C-]\n");
     first.input("sleep 30\r");
     wait_title(&mut first, "sleep");
     first.input("\u{3}");
@@ -328,7 +330,12 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
     assert_eq!(run_tmux(&["show-options", "-gv", "status"]), b"on\n");
     run_tmux(&["set-option", "-t", "=winc-test:", "status", "on"]);
     run_tmux(&["set-option", "-t", "=winc-test:", "set-titles", "off"]);
+    run_tmux(&["set-option", "-t", "=winc-test:", "prefix", "C-b"]);
     let mut second = start();
+    assert_eq!(prefix(), b"C-]\n");
+    assert_eq!(run_tmux(&["show-options", "-gv", "prefix"]), b"C-b\n");
+    second.input("echo ctrl-b-13\u{2}2\r");
+    second.client.until_text("ctrl-b-123");
     second.input("printf '\\033]2;restored\\007'\r");
     wait_title(&mut second, "restored");
     second.input("echo restored-$marker\r");
@@ -345,7 +352,9 @@ fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
     let mut reattached = start();
     reattached.input("echo reattached-$marker\r");
     reattached.client.until_text("reattached-alive");
+    run_tmux(&["set-option", "-t", "=winc-test:", "prefix", "C-a"]);
     let mut replacement = start();
+    assert_eq!(prefix(), b"C-a\n");
     stop(&mut reattached);
     replacement.input("echo replacement-$marker\r");
     replacement.client.until_text("replacement-alive");
