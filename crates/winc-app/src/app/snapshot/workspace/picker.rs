@@ -3,6 +3,161 @@
 
 use super::*;
 
+fn query_files(app: &mut App, query: &str) -> Vec<PathBuf> {
+    app.overlays.picker.input.set_text(query);
+    app.picker_refresh();
+    picker_paths(app)
+}
+
+fn picker_paths(app: &App) -> Vec<PathBuf> {
+    let picker = &app.overlays.picker;
+    picker
+        .hits
+        .iter()
+        .filter_map(|&hit| picker.index.absolute(hit))
+        .collect()
+}
+
+#[cfg(unix)]
+fn remote_picker(name: &str) -> (App, PathBuf, PathBuf) {
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = sample_folder(name).canonicalize().unwrap();
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join(".gitignore"), "config/local.json\nMakefile\n").unwrap();
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    std::fs::write(dir.join("config/local.json"), "{}").unwrap();
+    std::fs::write(dir.join("config/local.json.sample"), "{}").unwrap();
+    std::fs::write(dir.join("Makefile"), "all:").unwrap();
+    let target = remote::loopback(name);
+    let root = winc_backend::virtual_path(&target, dir.as_os_str().as_bytes());
+    let mut app = blank_app(false);
+    app.config.remote_enabled = Some(true);
+    app.open_folder(&root);
+    app.open_picker();
+    (app, root, dir)
+}
+
+#[cfg(unix)]
+#[test]
+fn remote_absolute_paths_keep_lazy_indexing_and_fuzzy_fallback() {
+    let _connections = remote::remote_test();
+    let (mut app, root, dir) = remote_picker("picker-remote-path");
+    let file = root.join("config/local.json");
+    query_files(&mut app, dir.join("config/local.json").to_str().unwrap());
+    app.picker_indexed();
+    assert_eq!(picker_paths(&app)[0], file);
+    assert!(app.index_deferred());
+    winc_backend::remote::allow_blocking(|| app.prepare_index());
+    let sample = root.join("config/local.json.sample");
+    assert_eq!(app.overlays.picker.index.indexed(&sample), Some(true));
+    assert_eq!(app.overlays.picker.index.indexed(&file), Some(false));
+    for query in ["config/loc", "config"] {
+        query_files(&mut app, dir.join(query).to_str().unwrap());
+        app.picker_indexed();
+        assert_eq!(picker_paths(&app)[0], sample);
+    }
+    query_files(&mut app, "config/missing.json");
+    app.picker_indexed();
+    assert!(picker_paths(&app).is_empty());
+    query_files(&mut app, "Makefile");
+    assert!(!app.picker_indexing());
+    app.picker_enter();
+    app.picker_indexed();
+    assert_eq!(
+        app.editor.active().unwrap().path.as_ref(),
+        Some(&root.join("Makefile"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn remote_probe_respects_clicks_navigation_and_default_enter() {
+    let _connections = remote::remote_test();
+    let (mut app, root, _) = remote_picker("picker-remote-selection");
+    winc_backend::remote::allow_blocking(|| app.prepare_index());
+    let sample = root.join("config/local.json.sample");
+    let file = root.join("config/local.json");
+    assert_eq!(query_files(&mut app, "config/local.json")[0], sample);
+    paint(&mut app);
+    let parts = crate::app::workspace::picker::picker_parts(&app, app.layout.picker);
+    let row = parts.row(0, app.overlays.picker.scroll);
+    click(&mut app, (row.x + 12.0, row.y + row.h / 2.0));
+    app.picker_indexed();
+    assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&sample));
+
+    app.open_picker();
+    query_files(&mut app, "config/local.json");
+    app.picker_move(false);
+    app.picker_indexed();
+    let paths = picker_paths(&app);
+    assert_eq!(paths[0], file);
+    assert_eq!(paths[app.overlays.picker.selected], sample);
+    app.picker_enter();
+    assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&sample));
+
+    app.open_picker();
+    query_files(&mut app, "config/local.json");
+    app.picker_enter();
+    assert!(app.overlays.picker.open);
+    app.picker_indexed();
+    assert_eq!(app.editor.active().unwrap().path.as_ref(), Some(&file));
+}
+
+#[cfg(unix)]
+#[test]
+fn changing_input_or_closing_discards_pending_remote_enter() {
+    let _connections = remote::remote_test();
+    let (mut app, root, _) = remote_picker("picker-remote-cancel");
+    winc_backend::remote::allow_blocking(|| app.prepare_index());
+    query_files(&mut app, "config/local.json");
+    app.picker_enter();
+    query_files(&mut app, "a.txt");
+    app.picker_indexed();
+    assert!(app.overlays.picker.open);
+    assert_eq!(picker_paths(&app)[0], root.join("a.txt"));
+    query_files(&mut app, "config/local.json");
+    app.picker_enter();
+    app.close_picker();
+    app.picker_indexed();
+    assert!(!app.overlays.picker.open);
+    assert!(app.editor.active().is_none());
+}
+
+#[test]
+fn explicit_paths_open_ignored_files_without_indexing_them() {
+    let project = sample_folder("picker-explicit-path").join("workspace");
+    std::fs::create_dir_all(project.join("config")).unwrap();
+    std::fs::write(project.join(".gitignore"), "config/\n.env\n").unwrap();
+    for name in [
+        "config/local.json",
+        ".env",
+        "config-local.json",
+        ".env.sample",
+    ] {
+        std::fs::write(project.join(name), "first\nsecond\n").unwrap();
+    }
+    let mut app = app_with(&project, false);
+    let root = app.editor.root().unwrap().to_path_buf();
+    let file = root.join("config/local.json");
+    app.open_picker();
+    assert!(!query_files(&mut app, "local").contains(&file));
+    assert_eq!(query_files(&mut app, ".env")[0], root.join(".env"));
+    assert_eq!(query_files(&mut app, "config/local.json")[0], file);
+    assert_eq!(query_files(&mut app, file.to_str().unwrap())[0], file);
+    assert_eq!(
+        query_files(&mut app, "local.json"),
+        [root.join("config-local.json")]
+    );
+    assert!(query_files(&mut app, "config/missing.json").is_empty());
+    assert_eq!(query_files(&mut app, "./config/local.json:2")[0], file);
+    assert_eq!(app.overlays.picker.index.indexed(&file), Some(false));
+    app.picker_accept();
+    let doc = app.editor.active().unwrap();
+    assert_eq!(doc.path.as_ref(), Some(&file));
+    assert_eq!(doc.text().pos_to_line_col(doc.selection.head), (1, 0));
+}
+
 /// 选中的是只在最近打开中的文件（被忽略）时后台换了文件表：换表以后仍选中它，回车打开的
 /// 还是它。
 #[test]

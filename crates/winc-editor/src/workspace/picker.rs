@@ -815,7 +815,7 @@ impl FileIndex {
 
     /// 返回表中的相对路径 `path` 对应的完整路径：以附加目录的前缀开头时在那个目录中，否则在根目录
     /// `root` 中。
-    fn resolve(&self, root: &Path, path: &str) -> PathBuf {
+    pub fn resolve(&self, root: &Path, path: &str) -> PathBuf {
         resolve_in(&self.extra, root, path)
     }
 }

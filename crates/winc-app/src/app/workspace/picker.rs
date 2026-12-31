@@ -5,11 +5,12 @@
 //! 文件名后面可以写位置（`main.rs:42:7`、`main.rs#L10-L20` 等，见 [`goto`]），打开后选中该处；
 //! 只写 `:位置` 时在当前文件中跳转，输入时预览目标行。
 
+use std::sync::OnceLock;
 use winc_editor::goto::{self, TargetPos};
 
 use super::search_dialog::{PREVIEW_PAD, preview::Preview};
 use super::*;
-use crate::winc::WindowKey;
+use crate::winc::{WindowKey, WindowProxy};
 use winc_layout::PickerParts;
 
 pub use winc_layout::{PICKER_PAD, PICKER_ROW, PLACES_FOOTER};
@@ -115,6 +116,43 @@ fn remote_typed_path(root: &Path, query: &str) -> Option<PathBuf> {
         .then_some(resolved)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProbeIntent {
+    OnEnter,
+    Preview,
+    Accept,
+    KeepSelection,
+}
+
+struct PathProbe {
+    path: PathBuf,
+    found: Arc<OnceLock<bool>>,
+    intent: ProbeIntent,
+}
+
+impl PathProbe {
+    fn start(&self, proxy: Option<WindowProxy>) {
+        let Some(proxy) = proxy else {
+            let found =
+                winc_backend::remote::allow_blocking(|| winc_backend::fs::is_file(&self.path));
+            let _ = self.found.set(found);
+            return;
+        };
+        let result = Arc::downgrade(&self.found);
+        let file = self.path.clone();
+        let debounce = self.intent == ProbeIntent::Preview;
+        winc_editor::background::spawn_blocking(move || {
+            if debounce {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            if let Some(result) = result.upgrade() {
+                let _ = result.set(winc_backend::fs::is_file(file));
+                let _ = proxy.send_event(UserEvent::Indexed);
+            }
+        });
+    }
+}
+
 /// 用户的主目录；相应的环境变量未设置时为 `None`。
 pub(crate) fn home_dir() -> Option<PathBuf> {
     let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
@@ -151,6 +189,47 @@ impl App {
         let query = relative.as_deref().unwrap_or(query);
         let dotted = (query.strip_prefix("./")).or_else(|| query.strip_prefix(".\\"));
         dotted.unwrap_or(query).to_owned()
+    }
+
+    fn picker_exact_path(
+        &mut self,
+        query: &str,
+        typed: Option<PathBuf>,
+        previous: Option<PathProbe>,
+    ) -> Option<PathBuf> {
+        let picker = &mut self.overlays.picker;
+        if picker.recent_files() || query.is_empty() || query.ends_with('/') {
+            return None;
+        }
+        let root = self.editor.root()?;
+        let path = typed.unwrap_or_else(|| picker.index.resolve(root, query));
+        if picker.index.indexed(&path) == Some(true) {
+            return Some(path);
+        }
+        if !winc_backend::is_remote(&path) {
+            return winc_backend::fs::is_file(&path).then_some(path);
+        }
+        if let Some(probe) = previous.filter(|probe| probe.path == path) {
+            if let Some(found) = probe.found.get() {
+                return found.then_some(path);
+            }
+            picker.probe = Some(probe);
+            return None;
+        }
+        let probe = PathProbe {
+            path,
+            found: Arc::default(),
+            intent: if picker.input.text().contains(['/', '.']) {
+                ProbeIntent::Preview
+            } else {
+                ProbeIntent::OnEnter
+            },
+        };
+        if probe.intent == ProbeIntent::Preview {
+            probe.start(self.link.proxy.clone());
+        }
+        picker.probe = Some(probe);
+        None
     }
 
     /// 命令「打开 WSL 目录」：只有一个发行版时直接经 `winc-server` 浏览目录，有多个时在面板中列出供选择。
@@ -298,6 +377,7 @@ impl App {
         self.end_goto_preview(false);
         self.overlays.picker.goto = None;
         self.overlays.picker.index.forget_query();
+        self.overlays.picker.probe = None;
         self.overlays.picker.open = false;
         self.overlays.picker.source = None;
         self.overlays.picker.log_choices = None;
@@ -557,6 +637,11 @@ impl App {
 
     /// 按输入框中的文字重新生成结果列表，每次键入都调用。
     pub(in crate::app) fn picker_refresh(&mut self) {
+        self.overlays.picker.probe = None;
+        self.refresh_picker_with_probe(None);
+    }
+
+    fn refresh_picker_with_probe(&mut self, probe: Option<PathProbe>) {
         if !self.picker_lists_workspace_symbols() {
             self.drop_workspace_symbols();
         }
@@ -644,9 +729,16 @@ impl App {
             Some(root) if winc_backend::is_remote(root) => remote_typed_path(root, &path),
             _ => typed_path(&path, home_dir().as_deref()),
         };
-        if let Some(file) = typed.filter(|file| self.overlays.picker.index.indexed(file).is_none())
+        if let Some(file) = &typed
+            && self
+                .editor
+                .workspace
+                .as_ref()
+                .and_then(|workspace| workspace.folder_of(file))
+                .is_none()
+            && !self.overlays.picker.recent_files()
         {
-            let index = self.overlays.picker.index.outside(file);
+            let index = self.overlays.picker.index.outside(file.clone());
             self.overlays.picker.hits = vec![index];
             self.overlays.picker.query.clear();
             return;
@@ -659,17 +751,20 @@ impl App {
         // 远端目录的索引延迟到实际输入模糊查询时再建立：刚打开面板（空输入）或正在输入绝对路径
         // （以 `/` 开头）时不触发远端全量遍历。
         let query_raw = path.trim();
-        if self.index_deferred()
+        let deferred = self.index_deferred()
             && !self.overlays.picker.recent_files()
-            && (query_raw.is_empty() || query_raw.starts_with('/'))
-        {
+            && (query_raw.is_empty() || query_raw.starts_with('/'));
+        if deferred && typed.is_none() {
             self.overlays.picker.hits.clear();
             self.overlays.picker.query.clear();
             self.overlays.picker.recent = 0;
             return;
         }
-        self.prepare_index();
+        if !deferred {
+            self.prepare_index();
+        }
         let query = self.file_query(&path);
+        let exact = self.picker_exact_path(&query, typed, probe);
 
         // 最近打开过、文件表中没有的文件（被忽略或已删除）要看磁盘上是否还在，只看这几个；打开的
         // 标签仍然列出。远端的路径按 `may_be_file` 的规则，不阻塞界面。
@@ -692,7 +787,11 @@ impl App {
                 .into_iter()
                 .filter(|path| Some(*path) != active)
                 .collect(),
-            false => visited.into_iter().chain(tabs).collect(),
+            false => visited
+                .into_iter()
+                .chain(tabs)
+                .chain(exact.as_deref())
+                .collect(),
         };
         let index = &mut self.overlays.picker.index;
         let mut search = |query: &str| match recent_only {
@@ -708,6 +807,14 @@ impl App {
             let stripped = stripped.to_owned();
             hits = search(&stripped);
             query = stripped;
+        }
+        if let Some(file) = exact {
+            let position = index
+                .position_of(&file)
+                .unwrap_or_else(|| index.outside(file));
+            hits.retain(|&hit| hit != position);
+            hits.insert(0, position);
+            hits.truncate(winc_editor::PICKER_MAX_RESULTS);
         }
         self.overlays.picker.hits = hits;
         self.overlays.picker.query = query;
@@ -743,7 +850,13 @@ impl App {
     /// 重新遍历目录时旧表仍然存在，继续列出旧表中的结果（面板高度也按这些结果计算），
     /// 避免只显示一行文字而下方留出大片空白。
     pub(crate) fn picker_indexing(&self) -> bool {
-        !self.overlays.picker.index.is_ready() && self.overlays.picker.index.quick_open_len() == 0
+        let picker = &self.overlays.picker;
+        picker.hits.is_empty()
+            && (!picker.index.is_ready() && picker.index.quick_open_len() == 0
+                || picker
+                    .probe
+                    .as_ref()
+                    .is_some_and(|probe| probe.intent != ProbeIntent::OnEnter))
     }
 
     /// 打开目录之后，在后台建立 `⌘P` 面板的文件表，使第一次按 `⌘P` 时即可列出文件。
@@ -805,11 +918,16 @@ impl App {
         let changed = self.overlays.picker.index.poll();
         let missing = self.overlays.picker.index.take_missing();
         self.forget_recent(&missing);
-        if !changed {
+        let probe = self.overlays.picker.probe.as_ref();
+        let ready = probe.is_some_and(|probe| probe.found.get().is_some());
+        let intent = probe.map(|probe| probe.intent);
+        if !changed && !ready {
             return;
         }
-        self.forget_checked_links();
-        self.reveal_filtered();
+        if changed {
+            self.forget_checked_links();
+            self.reveal_filtered();
+        }
 
         let files = !self.picker_lists_commands()
             && !self.picker_lists_symbols()
@@ -823,7 +941,8 @@ impl App {
             );
         if self.overlays.picker.open && files && self.overlays.picker.places().is_none() {
             let scroll = self.overlays.picker.scroll;
-            self.picker_refresh();
+            let probe = self.overlays.picker.probe.take();
+            self.refresh_picker_with_probe(probe);
 
             let at = selected
                 .and_then(|path| self.overlays.picker.index.position_of(&path))
@@ -834,7 +953,11 @@ impl App {
                         .iter()
                         .position(|&i| i == position)
                 });
-            if let Some(at) = at {
+            if intent == Some(ProbeIntent::Accept) && self.overlays.picker.probe.is_none() {
+                self.picker_accept();
+            } else if (intent == Some(ProbeIntent::KeepSelection) || !ready)
+                && let Some(at) = at
+            {
                 self.overlays.picker.selected = at;
                 self.overlays.picker.scroll = scroll;
                 self.picker_reveal();
@@ -874,6 +997,14 @@ impl App {
             return;
         }
 
+        if let Some(probe) = &mut self.overlays.picker.probe {
+            if probe.intent == ProbeIntent::OnEnter {
+                self.overlays.picker.probe = None;
+            } else {
+                probe.intent = ProbeIntent::KeepSelection;
+            }
+        }
+
         let last = self.overlays.picker.hits.len() - 1;
         self.overlays.picker.default = None;
         self.overlays.picker.selected = if self.picker_lists_branches() {
@@ -903,6 +1034,21 @@ impl App {
         let top = self.overlays.picker.selected as f32 * PICKER_ROW;
         self.overlays.picker.scroll =
             scroll_to_show(self.overlays.picker.scroll, top, top + PICKER_ROW, height);
+    }
+
+    pub(in crate::app) fn picker_enter(&mut self) {
+        if let Some(probe) = &mut self.overlays.picker.probe
+            && probe.intent != ProbeIntent::KeepSelection
+            && self.overlays.picker.selected == 0
+        {
+            let start = probe.intent == ProbeIntent::OnEnter;
+            probe.intent = ProbeIntent::Accept;
+            if start {
+                probe.start(self.link.proxy.clone());
+            }
+            return;
+        }
+        self.picker_accept();
     }
 
     /// 确认选中项。
@@ -970,7 +1116,16 @@ impl App {
                 }
             }
             // 只写了 `:位置` 时，在当前文件内跳转。
-            (None, Some(goto)) if self.editor.active.is_some() => {
+            (None, Some(goto))
+                if self.editor.active.is_some()
+                    && self
+                        .overlays
+                        .picker
+                        .input
+                        .text()
+                        .trim_start()
+                        .starts_with(':') =>
+            {
                 self.end_goto_preview(true);
                 self.close_picker();
                 self.set_focus(Focus::Editor);
@@ -1264,6 +1419,7 @@ impl Picker {
 
 /// 快速打开面板与位置浮窗的状态：文件索引、查询、结果列表，以及符号、位置、分支等列表模式。
 pub struct Picker {
+    probe: Option<PathProbe>,
     /// 工作区中各文件的路径与匹配用的索引。
     pub(crate) index: FileIndex,
     /// 快速打开面板是否打开。
@@ -1334,6 +1490,7 @@ pub struct Picker {
 impl Default for Picker {
     fn default() -> Self {
         Picker {
+            probe: None,
             index: FileIndex::default(),
             open: false,
             doc: None,

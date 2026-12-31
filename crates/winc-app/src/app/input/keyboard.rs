@@ -1144,7 +1144,7 @@ impl App {
                 return;
             }
             Key::Named(NamedKey::Enter) => {
-                self.picker_accept();
+                self.picker_enter();
                 return;
             }
             Key::Named(NamedKey::ArrowDown) => {
