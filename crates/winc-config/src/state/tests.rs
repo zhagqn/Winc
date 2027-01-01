@@ -136,26 +136,53 @@ fn terminal_split_depth_is_bounded_before_writing_state() {
 }
 
 #[test]
-fn terminal_tmux_sessions_keep_their_tab_positions() {
-    let folder = Path::new("/p");
+fn kept_sessions_outlive_the_recent_folder_limit_until_their_endpoint_disappears() {
+    let dir = std::env::temp_dir().join(format!("winc-kept-state-{}", std::process::id()));
+    let path = dir.join("state.json");
+    let endpoints = terminal_outputs_dir(&path).unwrap();
+    std::fs::create_dir_all(&endpoints).unwrap();
     let mut state = State::default();
+    let terminal = TerminalSession {
+        tabs: vec!["/project".into(); 2],
+        kept: vec![String::new(), "live".into()],
+        ..Default::default()
+    };
     state.set_session(Session {
-        folder: folder.to_owned(),
-        terminal: Some(TerminalSession {
-            tabs: vec![folder.to_owned(); 3],
-            tmux_sessions: vec!["winc-first".into(), String::new(), "winc-third".into()],
-            ..TerminalSession::default()
-        }),
-        ..Session::default()
+        folder: "/project".into(),
+        terminal: Some(terminal),
+        ..Default::default()
     });
-    let loaded = State::parse(&state.to_json());
-    let terminal = loaded
-        .session_for(folder)
-        .unwrap()
-        .terminal
-        .as_ref()
-        .unwrap();
-    assert_eq!(terminal.tmux_sessions, ["winc-first", "", "winc-third"]);
+    for index in 0..MAX_SESSIONS + 2 {
+        state.set_session(Session {
+            folder: format!("/other-{index}").into(),
+            ..Default::default()
+        });
+    }
+    assert_eq!(state.sessions.len(), MAX_SESSIONS + 1);
+    let state = State::parse(&state.to_json());
+    assert_eq!(state.kept_terminals().collect::<Vec<_>>(), ["live"]);
+    std::fs::write(&path, state.to_json()).unwrap();
+    assert_eq!(State::load_from(&path).sessions.len(), MAX_SESSIONS);
+    std::fs::write(endpoints.join("live"), "").unwrap();
+    assert_eq!(State::load_from(&path).sessions.len(), MAX_SESSIONS + 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn obsolete_terminal_session_ids_are_ignored_without_losing_the_layout() {
+    let state = State::parse(
+        r#"{"session":{"folder":"/p","files":[],"terminal":{
+            "tabs":["/p","/q"], "tmuxSessions":["winc-old",""], "kept":["","native"],
+            "splits":[{"axis":"row","children":[{"share":1,"layout":true},{"share":1,"layout":false}]}]
+        }}}"#,
+    );
+    let saved = state.to_json();
+    assert!(!saved.contains("tmuxSessions"));
+    let loaded = State::parse(&saved);
+    let terminal = loaded.last_session().unwrap().terminal.as_ref().unwrap();
+    assert_eq!(terminal.tabs, [PathBuf::from("/p"), PathBuf::from("/q")]);
+    assert_eq!(terminal.kept, ["", "native"]);
+    assert_eq!(terminal.splits[0].as_ref().unwrap().pane_count(), 2);
 }
 
 #[test]
@@ -284,9 +311,9 @@ fn approved_plugins_round_trip_empty_permissions() {
     assert_eq!(parsed.plugin_grants("acme.theme", "1.1.0", &[]), None);
 }
 
-/// 版本变化后再次批准时，仍声明的已撤销权限保持撤销，新声明的权限被授予。
+/// 再次批准时保留已撤销和待允许的权限，只授予新声明的权限。
 #[test]
-fn approving_again_keeps_revoked_permissions() {
+fn restoring_tools_keeps_full_approval_and_permission_decisions() {
     use crate::plugin::Permission;
     let (git, make) = (
         Permission::Program("git".into()),
@@ -294,13 +321,22 @@ fn approving_again_keeps_revoked_permissions() {
     );
     let mut state = State::default();
     let first = std::slice::from_ref(&git);
-    state.approve_plugin("acme.cpp", "1.0.0", first);
-    state.set_plugin_grant("acme.cpp", "1.0.0", first, &git, false);
-    let declared = [git.clone(), make.clone()];
-    state.approve_plugin("acme.cpp", "1.1.0", &declared);
+    let id = "winc.c-cpp";
+    state.approve_plugin(id, "1.0.0", first);
+    state.set_plugin_grant(id, "1.0.0", first, &git, false);
+    let pending = Permission::Program("clang".into());
+    let tools = [git.clone(), pending.clone()];
+    state.approve_plugin_tools(id, "1.0.1", &tools);
+    assert!(state.plugin_approved(id.into(), "1.0.1", &tools, false));
+    let declared = [git, pending.clone(), make.clone()];
+    state.approve_plugin(id, "1.1.0", &declared);
     assert_eq!(
-        state.plugin_grants("acme.cpp", "1.1.0", &declared),
+        state.plugin_grants(id, "1.1.0", &declared),
         Some(&[make][..])
+    );
+    assert_eq!(
+        state.plugin_pending(id, "1.1.0", &declared),
+        Some(&[pending][..])
     );
 }
 
@@ -451,6 +487,82 @@ fn favorite_branches_round_trip_per_repository() {
     );
     let parsed = State::parse(&state.to_json());
     assert_eq!(parsed.favorite_branches, state.favorite_branches);
+}
+
+#[test]
+fn log_trunk_branches_round_trip_per_repository() {
+    let mut state = State::default();
+    state
+        .log_trunk_branches
+        .insert(PathBuf::from("/work/repo-a"), (false, "dev".to_owned()));
+    state.log_trunk_branches.insert(
+        PathBuf::from("/work/repo-b"),
+        (true, "origin/main".to_owned()),
+    );
+    let parsed = State::parse(&state.to_json());
+    assert_eq!(parsed.log_trunk_branches, state.log_trunk_branches);
+}
+
+#[test]
+fn search_session_round_trip_and_rebases_mask_root() {
+    let mut state = State::default();
+    let search = SearchSession {
+        include: "*.c, *.h".to_owned(),
+        exclude: "build".to_owned(),
+        mask_root: Some(PathBuf::from("/work/real/sub")),
+        mask_off: true,
+        include_ignored: true,
+        open_only: true,
+        details_open: true,
+    };
+    state.set_session(Session {
+        folder: PathBuf::from("/work/real"),
+        search: Some(search.clone()),
+        ..Session::default()
+    });
+    let json = state.to_json();
+    let mut parsed = State::parse(&json);
+    assert_eq!(
+        parsed.session_for(Path::new("/work/real")).unwrap().search,
+        Some(search)
+    );
+
+    parsed.rename_folder(Path::new("/work/real"), Path::new("/work/link"));
+    assert_eq!(
+        parsed
+            .session_for(Path::new("/work/link"))
+            .unwrap()
+            .search
+            .as_ref()
+            .and_then(|s| s.mask_root.as_deref()),
+        Some(Path::new("/work/link/sub"))
+    );
+
+    let mut empty = State::default();
+    empty.set_session(Session {
+        folder: PathBuf::from("/work/empty"),
+        search: Some(SearchSession::default()),
+        ..Session::default()
+    });
+    let empty_json = empty.to_json();
+    assert!(!empty_json.contains("\"search\""));
+
+    let dangling = r#"{
+        "sessions": [{
+            "folder": "/work/dangling",
+            "search": { "maskRoot": "/work/dangling/sub", "maskOff": true, "ignored": true }
+        }]
+    }"#;
+    let parsed_dangling = State::parse(dangling);
+    let restored = parsed_dangling
+        .session_for(Path::new("/work/dangling"))
+        .unwrap()
+        .search
+        .as_ref()
+        .unwrap();
+    assert_eq!(restored.mask_root, None);
+    assert!(!restored.mask_off);
+    assert!(restored.include_ignored);
 }
 
 #[test]

@@ -76,24 +76,38 @@ fn scale(item: &Json, integer: bool) -> Option<Scale> {
 fn select(item: &Json, icons: &PageIcons) -> Option<Widget> {
     let kind = match item.get("kind").and_then(Json::as_str) {
         None | Some("dropdown") => SelectKind::Dropdown,
+        Some("menu") => SelectKind::Menu,
         Some("radio") => SelectKind::Radio,
         Some("list") => SelectKind::List,
         Some("multi") => SelectKind::Multi,
         Some("buttons") => SelectKind::Buttons,
         _ => return None,
     };
-    let limit = if kind == SelectKind::Dropdown {
+    let limit = if matches!(kind, SelectKind::Dropdown | SelectKind::Menu) {
         MAX_DROPDOWN
     } else {
         MAX_OPTIONS
     };
-    let options = item
-        .get("options")?
-        .as_array()?
-        .iter()
-        .take(limit)
-        .map(|s| Some(plain(s.as_str()?, MAX_TEXT, false)))
-        .collect::<Option<Vec<_>>>()?;
+    let mut options = Vec::new();
+    let mut groups = Vec::new();
+    let mut notes = Vec::new();
+    for entry in item.get("options")?.as_array()?.iter().take(limit) {
+        if let Some(s) = entry.as_str() {
+            options.push(plain(s, MAX_TEXT, false));
+            groups.push(None);
+            notes.push(None);
+        } else {
+            let label = entry.get("label").and_then(Json::as_str)?;
+            options.push(plain(label, MAX_TEXT, false));
+            let text = |name| {
+                (entry.get(name).and_then(Json::as_str))
+                    .map(|text| plain(text, MAX_TEXT, false))
+                    .filter(|text| !text.trim().is_empty())
+            };
+            groups.push(text("group"));
+            notes.push(text("note"));
+        }
+    }
     if options.is_empty() {
         return None;
     }
@@ -102,7 +116,7 @@ fn select(item: &Json, icons: &PageIcons) -> Option<Widget> {
         (n.fract() == 0.0 && n >= 0.0 && n < options.len() as f64).then_some(n as u16)
     };
     let selected = match (kind, item.get("value")) {
-        (_, None) => Vec::new(),
+        (SelectKind::Menu, _) | (_, None) => Vec::new(),
         (SelectKind::Multi, Some(Json::Array(items))) => {
             let mut values = items
                 .iter()
@@ -122,15 +136,21 @@ fn select(item: &Json, icons: &PageIcons) -> Option<Widget> {
         Some("up") => true,
         _ => return None,
     };
-    let up = up && kind == SelectKind::Dropdown;
-    let compact = kind == SelectKind::Dropdown && flag(item, "compact");
+    let popup = matches!(kind, SelectKind::Dropdown | SelectKind::Menu);
+    let up = up && popup;
+    let compact = popup && flag(item, "compact");
     let icon = item
         .get("icon")
         .filter(|_| compact)
         .and_then(|value| icons.get(value));
+    let shown = |texts: Vec<Option<String>>| {
+        (popup && texts.iter().any(Option::is_some)).then(|| texts.into())
+    };
     Some(Widget::Select {
         kind,
         options: options.into(),
+        groups: shown(groups),
+        notes: shown(notes),
         selected,
         compact,
         icon,

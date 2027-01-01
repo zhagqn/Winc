@@ -70,7 +70,13 @@ impl NodeKind {
             | Self::Muted(s)
             | Self::Link { text: s, .. }
             | Self::Progress { text: s, .. } => s.capacity(),
-            Self::Code { text, language } => text.capacity() + language.capacity(),
+            Self::Code {
+                text,
+                language,
+                action,
+            } => {
+                text.capacity() + language.capacity() + action.as_ref().map_or(0, CodeAction::bytes)
+            }
             Self::Rich(rich) => rich.text.capacity(),
             Self::Tabs { titles, .. } => {
                 strings(titles) + (titles.capacity() - titles.len()) * size_of::<String>()
@@ -102,12 +108,28 @@ impl NodeKind {
                 caption(c)
                     + match widget {
                         Widget::Select {
-                            options, selected, ..
-                        } => strings(options) + selected.capacity() * size_of::<u16>(),
+                            options,
+                            groups,
+                            notes,
+                            selected,
+                            ..
+                        } => {
+                            let texts = [groups, notes].into_iter().flatten();
+                            let texts = texts.flat_map(|texts| texts.iter());
+                            strings(options)
+                                + selected.capacity() * size_of::<u16>()
+                                + texts
+                                    .map(|text| {
+                                        size_of::<Option<String>>()
+                                            + text.as_ref().map_or(0, String::capacity)
+                                    })
+                                    .sum::<usize>()
+                        }
                         _ => 0,
                     }
             }
             Self::Tree(tree) => tree.bytes(),
+            Self::Box { menu, .. } => crate::app::plugins::code::menus::page_bytes(menu),
             _ => 0,
         }
     }

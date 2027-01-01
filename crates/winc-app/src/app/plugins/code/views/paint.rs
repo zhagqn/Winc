@@ -93,6 +93,20 @@ impl Canvas<'_, '_> {
             }
             return;
         }
+        if objects::marks_text(m.kind) {
+            for &[(x, y, _), (u, v, _)] in m.samples.as_chunks().0 {
+                let (x, y) = self.pos((x + delta.0, y + delta.1));
+                let (u, v) = self.pos((u + delta.0, v + delta.1));
+                let thin = ((v - y) * 0.07).max(1.);
+                let r = match m.kind {
+                    "highlight" => Rect::new(x, y, u - x, v - y),
+                    "underline" => Rect::new(x, v - thin, u - x, thin),
+                    _ => Rect::new(x, (y + v - thin) / 2., u - x, thin),
+                };
+                self.frame.rect_clipped(r, 0., c, clip);
+            }
+            return;
+        }
         use Stroke::Line;
         let mut parts = [Line(0., 0., 0., 0.); 64];
         if m.kind == "ellipse" {
@@ -223,6 +237,8 @@ impl App {
         let e = m.edit.as_mut()?;
         if let Some(book) = &m.book {
             e.bar.show_zoom(m.port.zoom, book.zoom_range());
+            let current = m.port.first(book, m.port.area.y + m.port.area.h * 0.5);
+            e.bar.show_page(current + 1, book.pages.len());
         }
         e.bar.undo = e.history.undo || !e.queue.is_empty();
         e.bar.redo = e.history.redo;

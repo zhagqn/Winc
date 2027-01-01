@@ -16,6 +16,7 @@ pub(crate) struct Slot {
     value: Option<Arc<String>>,
     chars: usize,
     multiline: bool,
+    min_lines: u8,
     kind: InputKind,
     disabled: bool,
     pub(super) language: Option<Arc<str>>,
@@ -28,7 +29,7 @@ impl Slot {
             &self.id,
             self.value.as_ref().expect("初值存在"),
             self.chars,
-            self.multiline,
+            (self.multiline, self.min_lines),
             self.kind,
             self.disabled,
             self.language.as_ref(),
@@ -38,6 +39,14 @@ impl Slot {
     /// 只检查已有状态，不为未编辑的输入框分配空间。
     pub(in crate::app::plugins) fn active(&self) -> Option<&PageField> {
         self.state.get().map(Box::as_ref)
+    }
+
+    /// 当前的文字及其版本号，尚未编辑的初值没有版本号。
+    pub(in crate::app) fn text(&self) -> (&str, Option<u64>) {
+        match (self.active(), &self.value) {
+            (Some(input), _) => (input.field.text(), Some(input.revision)),
+            (None, value) => (value.as_ref().map_or("", |value| value.as_str()), None),
+        }
     }
 
     /// 仅借用已经分配的编辑状态。
@@ -78,6 +87,7 @@ impl PluginPage {
             if let Some(NodeKind::Input {
                 kind,
                 multiline,
+                min_lines,
                 language,
                 caption,
                 ..
@@ -86,6 +96,8 @@ impl PluginPage {
             {
                 slot.disabled = caption.disabled;
                 slot.language.clone_from(language);
+                let min_changed = slot.min_lines != *min_lines;
+                slot.min_lines = *min_lines;
                 if slot.multiline != *multiline || slot.kind != *kind {
                     let was_password = slot.kind == InputKind::Password;
                     let clear_password = was_password && *kind != InputKind::Password;
@@ -112,6 +124,10 @@ impl PluginPage {
                 if let Some(input) = slot.state.get_mut() {
                     input.disabled = caption.disabled;
                     input.language.clone_from(language);
+                    if min_changed {
+                        input.min_lines = *min_lines;
+                        input.edited();
+                    }
                 }
                 return true;
             }
@@ -131,6 +147,7 @@ impl PluginPage {
             if let NodeKind::Input {
                 value,
                 multiline,
+                min_lines,
                 kind,
                 language,
                 caption,
@@ -142,6 +159,7 @@ impl PluginPage {
                     value: Some(value.clone()),
                     chars: tree.initial_chars(id),
                     multiline: *multiline,
+                    min_lines: *min_lines,
                     kind: *kind,
                     disabled: caption.disabled,
                     language: language.clone(),

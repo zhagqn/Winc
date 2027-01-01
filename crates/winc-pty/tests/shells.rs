@@ -133,7 +133,11 @@ impl Shell {
             match m {
                 FromHelper::Blocks { blocks: b, .. } => blocks.clone_from(b),
                 FromHelper::Event {
-                    event: event @ Event::Open { .. },
+                    event:
+                        event @ (Event::Open { .. }
+                        | Event::OpenUrl(_)
+                        | Event::OpenStdin(_)
+                        | Event::OpenWait { .. }),
                     ..
                 } => {
                     self.opens.push(event.clone());
@@ -239,154 +243,6 @@ impl Shell {
 }
 
 #[test]
-fn tmux_survives_helper_exit_and_reconnects_to_the_same_shell() {
-    let Some(tmux) = find("tmux") else { return };
-    for name in ["bash", "zsh"] {
-        if let Some(shell) = find(name) {
-            check_tmux_reconnect(&tmux, &shell, name);
-        }
-    }
-}
-
-fn check_tmux_reconnect(tmux: &str, program: &str, name: &str) {
-    struct Server<'a>(&'a Path);
-    impl Drop for Server<'_> {
-        fn drop(&mut self) {
-            let _ = std::process::Command::new(self.0)
-                .arg("kill-server")
-                .output();
-        }
-    }
-    let temp = Temp::new(&format!("tmux-{name}"));
-    let wrapper = temp.0.join("tmux");
-    let binary = winc_pty::scripts::single_quoted(tmux);
-    write_script(
-        &wrapper,
-        &format!("#!/bin/sh\nexec {binary} -f /dev/null -S \"$0.sock\" \"$@\"\n"),
-    );
-    temp.write(
-        &format!("home/.{name}rc"),
-        "if [[ -n $TMUX ]]; then echo winc-ready; fi\n",
-    );
-    let run_tmux = |args: &[&str]| {
-        let output = std::process::Command::new(&wrapper)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output.stdout
-    };
-    let start = || {
-        let vars = env(
-            &temp.home(),
-            &[
-                ("WINC_TMUX", "1"),
-                ("WINC_TMUX_BIN", wrapper.to_str().unwrap()),
-                ("WINC_TMUX_SESSION", "winc-test"),
-                ("WINC_TMUX_SHELL", program),
-            ],
-        );
-        let mut shell = Shell::start(program, true, vars, &temp.0.join("shell"));
-        shell.client.until_text("winc-ready");
-        assert_eq!(
-            run_tmux(&["show-options", "-t", "=winc-test:", "-v", "status"]),
-            b"off\n"
-        );
-        shell
-    };
-    let _server = Server(&wrapper);
-    let wait_title = |shell: &mut Shell, expected: &str| {
-        shell.client.until(|_, message| {
-            matches!(message,
-                FromHelper::Event { event: Event::Title(value), .. } if value == expected
-            )
-        });
-    };
-    let mut first = start();
-    first.input("sleep 30\r");
-    wait_title(&mut first, "sleep");
-    first.input("\u{3}");
-    wait_title(&mut first, name);
-    first.input("printf '\\033]2;working\\007'\r");
-    wait_title(&mut first, "working");
-    first.input("marker=alive; echo saved-$marker\r");
-    first.client.until_text("saved-alive");
-    let wait = |client: &mut Client| {
-        let deadline = std::time::Instant::now() + common::WAIT;
-        while client.child.try_wait().unwrap().is_none() {
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    };
-    drop(first.client.stdin.take());
-    wait(&mut first.client);
-    assert_eq!(run_tmux(&["show-options", "-gv", "set-titles"]), b"off\n");
-    assert_eq!(run_tmux(&["show-options", "-gv", "status"]), b"on\n");
-    run_tmux(&["set-option", "-t", "=winc-test:", "status", "on"]);
-    run_tmux(&["set-option", "-t", "=winc-test:", "set-titles", "off"]);
-    let mut second = start();
-    second.input("printf '\\033]2;restored\\007'\r");
-    wait_title(&mut second, "restored");
-    second.input("echo restored-$marker\r");
-    second.client.until_text("restored-alive");
-    second.client.send(ToHelper::Close { tab: 1 });
-    drop(second.client.stdin.take());
-    wait(&mut second.client);
-    let stop = |shell: &mut Shell| {
-        shell.client.send(ToHelper::Stop { tab: 1 });
-        shell.client.send(ToHelper::Close { tab: 1 });
-        drop(shell.client.stdin.take());
-        wait(&mut shell.client);
-    };
-    let mut reattached = start();
-    reattached.input("echo reattached-$marker\r");
-    reattached.client.until_text("reattached-alive");
-    let mut replacement = start();
-    stop(&mut reattached);
-    replacement.input("echo replacement-$marker\r");
-    replacement.client.until_text("replacement-alive");
-    run_tmux(&["new-session", "-d", "-s", "winc-test-other"]);
-    stop(&mut replacement);
-    assert_eq!(
-        run_tmux(&["list-sessions", "-F", "#{session_name}"]),
-        b"winc-test-other\n"
-    );
-    let mut older = start();
-    let mut newer = start();
-    stop(&mut newer);
-    older.input("echo still-$((20 + 22))\r");
-    older.client.until_text("still-42");
-    stop(&mut older);
-    assert_eq!(
-        run_tmux(&["list-sessions", "-F", "#{session_name}"]),
-        b"winc-test-other\n"
-    );
-    let mut managed = start();
-    let attach = temp.0.join("attach");
-    let command = winc_pty::scripts::single_quoted(wrapper.to_str().unwrap());
-    write_script(
-        &attach,
-        &format!("#!/bin/sh\nexec {command} attach-session -t =winc-test\n"),
-    );
-    let mut external = Shell::start(
-        attach.to_str().unwrap(),
-        false,
-        env(&temp.home(), &[]),
-        &temp.0.join("shell"),
-    );
-    external.client.until_text("winc-ready");
-    stop(&mut managed);
-    external.input("echo external-$((20 + 22))\r");
-    external.client.until_text("external-42");
-    external.input("exit\r");
-    assert_eq!(external.client.until_exit(), 0);
-}
-
-#[test]
 fn zsh_reads_the_users_zdotdir_and_reports_blocks() {
     let Some(zsh) = find("zsh") else { return };
     let t = Temp::new("zsh");
@@ -442,6 +298,76 @@ fn bash_as_a_login_shell_reads_the_profile() {
     sh.empty_enter_adds_no_command();
 }
 
+/// 直接从辅助进程收到路径，按实际的先后顺序让接收方打开管道。
+fn check_remote_stdin(ssh: &mut Shell, shell: &str, t: &Temp) {
+    use std::io::Read;
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    let tmp = t.0.join("work/中文 ;%");
+    std::fs::create_dir(&tmp).unwrap();
+    // 生产者等到接收方看见第一行才退出。管道中只发几字节时也不能攒到 EOF。
+    let command =
+        r#"sh -c 'printf "甲🙂\000a\n"; read -r gate' | TMPDIR="./中文 ;%/" winc - - b.rs > log"#;
+    ssh.input(&format!("{command}\r"));
+    let event = ssh.client.until(|_, m| {
+        matches!(
+            m,
+            FromHelper::Event {
+                event: Event::OpenStdin(_),
+                ..
+            }
+        )
+    });
+    let FromHelper::Event {
+        event: Event::OpenStdin(path),
+        ..
+    } = event
+    else {
+        unreachable!();
+    };
+    let path = Path::new(std::ffi::OsStr::from_bytes(&path)).to_owned();
+    let dir = path.parent().unwrap();
+    assert_eq!(dir.parent(), Some(tmp.as_path()));
+    assert_eq!(
+        std::fs::metadata(dir).unwrap().permissions().mode() & 0o077,
+        0
+    );
+    assert!(
+        std::fs::symlink_metadata(&path)
+            .unwrap()
+            .file_type()
+            .is_fifo()
+    );
+    let (send, receive) = std::sync::mpsc::channel();
+    let expected = "甲🙂\0a\n".as_bytes();
+    std::thread::spawn(move || {
+        let mut buf = vec![0; expected.len()];
+        std::fs::File::open(path)
+            .unwrap()
+            .read_exact(&mut buf)
+            .unwrap();
+        send.send(buf).unwrap();
+    });
+    assert_eq!(
+        receive.recv_timeout(Duration::from_secs(5)).unwrap(),
+        expected
+    );
+    ssh.input("\r");
+    ssh.until_blocks(|bs| bs.iter().any(|b| b.text == command && b.end.is_some()));
+    let block = ssh.blocks.iter().find(|b| b.text == command).unwrap();
+    assert_eq!(block.exit, Some(0), "{shell}");
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+    assert!(std::fs::read(t.0.join("work/log")).unwrap().is_empty());
+    assert_eq!(
+        std::mem::take(&mut ssh.opens),
+        [Event::Open {
+            path: t.0.join("work/b.rs").as_os_str().as_bytes().to_vec(),
+            directory: false,
+            line: 0,
+            col: 0,
+        }]
+    );
+}
+
 #[test]
 fn only_ssh_shells_offer_winc_and_send_ordered_open_requests() {
     use winc_pty::scripts::{REMOTE_DIR, REMOTE_NONCE, remote, remote_command, single_quoted};
@@ -469,7 +395,11 @@ fn only_ssh_shells_offer_winc_and_send_ordered_open_requests() {
 
         let deployed = t.home().join(REMOTE_DIR);
         for (name, content) in remote() {
-            t.write(&format!("home/{REMOTE_DIR}/{name}"), &content);
+            if name == "winc-browser.sh" {
+                write_script(&deployed.join(name), &content);
+            } else {
+                t.write(&format!("home/{REMOTE_DIR}/{name}"), &content);
+            }
         }
         let ssh = t.0.join("ssh");
         // 只替换 SSH 的传输：辅助进程仍生成 nonce，真实的启动命令和 shell 仍在伪终端中执行。
@@ -495,6 +425,7 @@ fn only_ssh_shells_offer_winc_and_send_ordered_open_requests() {
                 banner: Vec::new(),
                 replay: Vec::new(),
                 record: None,
+                keep: None,
             });
             Shell {
                 client,
@@ -511,7 +442,17 @@ fn only_ssh_shells_offer_winc_and_send_ordered_open_requests() {
         assert_eq!(wsl.run(has_function).exit, Some(1), "WSL 启动脚本 {shell}");
         drop(wsl);
 
-        let start_ssh = |open| start(remote_command(false, "0", Some(&program), open, deployed));
+        let start_ssh = |open| {
+            start(remote_command(
+                false,
+                "0",
+                Some(&program),
+                open,
+                true,
+                open,
+                deployed,
+            ))
+        };
         let mut ssh_without_open = start_ssh(false);
         assert_eq!(
             ssh_without_open.run(has_function).exit,
@@ -525,8 +466,23 @@ fn only_ssh_shells_offer_winc_and_send_ordered_open_requests() {
         assert_eq!(ssh.run(has_function).exit, Some(0), "SSH {shell}");
         let usage = ssh.run("winc");
         assert_eq!(usage.exit, Some(0));
-        assert_eq!(ssh.output(&usage), "Usage: winc <path[:line[:col]]|-> ...");
+        assert_eq!(
+            ssh.output(&usage),
+            "Usage: winc [-w|--wait] <path[:line[:col]]|-> ..."
+        );
         assert!(ssh.opens.is_empty());
+        // 助手不依赖外部程序。超限的网址应报告失败，同一次调用中的其他网址仍须原样送达。
+        if shell == "bash" {
+            let prefix = "https://example.org/中文;;a%20b?x=";
+            let url = format!("{prefix}{}%", "x".repeat(2048 - prefix.len() - 1));
+            t.write("work/url", &url);
+            let command = concat!(
+                r#"url=$(<url); [[ $BROWSER == "$HOME/.winc-server/shell/winc-browser.sh" ]] "#,
+                r#"&& PATH= "$BROWSER" -- "${url}x" "$url""#
+            );
+            assert_eq!(ssh.run(command).exit, Some(1));
+            assert_eq!(std::mem::take(&mut ssh.opens), [Event::OpenUrl(url)]);
+        }
         let open = |path: PathBuf, directory, line, col| Event::Open {
             path: path.as_os_str().as_bytes().to_vec(),
             directory,
@@ -609,5 +565,6 @@ fn only_ssh_shells_offer_winc_and_send_ordered_open_requests() {
         };
         assert_eq!(ssh.run(bad).exit, Some(1), "{shell}");
         assert!(ssh.opens.is_empty(), "{shell}");
+        check_remote_stdin(&mut ssh, shell, &t);
     }
 }

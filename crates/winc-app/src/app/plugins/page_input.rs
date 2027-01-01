@@ -6,6 +6,8 @@ mod field;
 pub(super) mod images;
 mod item_tree;
 pub(crate) use item_tree::PageItem;
+mod menus;
+pub(crate) use menus::NodeMenu;
 mod scroll;
 mod selection;
 pub(crate) use selection::PageSelection;
@@ -16,7 +18,7 @@ pub(crate) use timers::AnimButton;
 use std::sync::Arc;
 
 use winc_editor::{DocumentId, Reading};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 use super::pages::controls::Widget;
 use super::pages::{PageAction, PageEvent, PageState, Reveal, text_mark};
@@ -53,6 +55,8 @@ pub(crate) enum HitKind {
     Repeat,
     /// 标签组中第几个子节点的标题，以及标题的标识，见 [`super::pages::title_mark`]。
     Tab(u16, u64),
+    /// 可关闭标签右侧的内联关闭按钮：子节点序号和标题散列。
+    TabClose(u16, u64),
     /// 树形列表的一行，值为所示的项在本帧各行中的序号。
     TreeRow(usize),
     /// Markdown 折叠块的标题，`id` 保存含开合标识的内部地址。
@@ -190,7 +194,7 @@ impl super::pages::PluginPage {
         match hit.kind {
             HitKind::Link if let Some(url) = &hit.url => !scrolled && self.has_visible_url(url),
             HitKind::Button | HitKind::Region | HitKind::Link | HitKind::Hotspot => {
-                self.accepts_action(&PageEvent::Click(id.to_owned()))
+                self.accepts_action(&PageEvent::Click(id.to_owned(), Default::default()))
             }
             HitKind::Option(at, mark) => {
                 self.action_of(id) == Some(PageAction::Control)
@@ -206,7 +210,9 @@ impl super::pages::PluginPage {
             HitKind::Toggle | HitKind::Play | HitKind::Repeat => {
                 self.action_of(id) == Some(PageAction::Control)
             }
-            HitKind::Tab(at, mark) => self.tab_mark(id, at) == Some(mark),
+            HitKind::Tab(at, mark) | HitKind::TabClose(at, mark) => {
+                self.tab_mark(id, at) == Some(mark)
+            }
             HitKind::Anim(_) => self.action_of(id) == Some(PageAction::Anim),
             HitKind::Details(scope) => !scrolled && self.has_visible_scope(scope),
             HitKind::Ink(..) | HitKind::TreeRow(_) => true,
@@ -367,7 +373,7 @@ impl App {
     ///
     /// 所在的页面已不显示（上一帧之后切换了标签或侧栏视图）时忽略。进程已退出的侧栏页面上
     /// 只有重新启动按钮，点击时重新启动进程。
-    pub(in crate::app) fn click_page_button(&mut self, index: usize) {
+    pub(in crate::app) fn click_page_button(&mut self, index: usize, modifiers: ModifiersState) {
         let Some((rect, hit)) = self.page_hit_at(index, self.pointer.mouse) else {
             return;
         };
@@ -418,6 +424,9 @@ impl App {
                 let (x, y) = self.pointer.mouse;
                 if !self.press_page_code(doc) {
                     self.click_field(x, y);
+                    if self.link_modifier() {
+                        self.code_box_definition();
+                    }
                 }
                 return;
             }
@@ -448,9 +457,10 @@ impl App {
             | HitKind::Play
             | HitKind::Repeat => self.click_control(doc, &id, kind, rect),
             HitKind::Tab(at, _) => self.click_page_tab(doc, &id, at),
+            HitKind::TabClose(at, _) => self.close_page_tab(doc, &id, at),
             HitKind::TreeRow(at) => {
                 if let Some((item, _)) = self.hits.page_items.get(at).cloned() {
-                    self.click_tree_item(doc, &id, &item);
+                    self.click_tree_item(doc, &id, &item, Some(modifiers));
                 }
             }
             HitKind::Details(scope) => self.toggle_page_details(doc, scope, &id),
@@ -464,7 +474,7 @@ impl App {
                         _ => None,
                     };
                 }
-                self.run_page_action(doc, action);
+                self.run_page_action(doc, action, modifiers);
             }
         }
         self.request_redraw();
@@ -485,10 +495,12 @@ impl App {
     }
 
     /// 执行页面 `doc` 上节点的动作 `action`，输入框和标签组的动作另行处理。
-    fn run_page_action(&mut self, doc: DocumentId, action: PageAction) {
+    fn run_page_action(&mut self, doc: DocumentId, action: PageAction, modifiers: ModifiersState) {
         match action {
-            PageAction::Click(id) => self.send_page_click(doc, id),
-            PageAction::ClickUrl(url) => self.send_page_event(doc, PageEvent::ClickUrl(url)),
+            PageAction::Click(id) => self.send_page_event(doc, PageEvent::Click(id, modifiers)),
+            PageAction::ClickUrl(url) => {
+                self.send_page_event(doc, PageEvent::ClickUrl(url, modifiers));
+            }
             PageAction::Open(url) => {
                 if let Err(e) = crate::system::open_url(&url) {
                     self.notify(
@@ -505,11 +517,6 @@ impl App {
             | PageAction::Anim
             | PageAction::Canvas => {}
         }
-    }
-
-    /// 把页面 `doc` 上按钮 `id` 的点击交给页面所属的插件，输入框尚未发出的改动先发出。
-    fn send_page_click(&mut self, doc: DocumentId, id: String) {
-        self.send_page_event(doc, PageEvent::Click(id));
     }
 
     /// 把页面 `doc` 上的点击事件 `event` 交给页面所属的插件，输入框尚未发出的改动先发出。
@@ -594,6 +601,13 @@ impl App {
                     page.focus = None;
                     page.view.selection = None;
                 }
+                self.send_page_event(
+                    doc,
+                    PageEvent::Key {
+                        id: String::new(),
+                        key: "escape",
+                    },
+                );
             }
             _ => {}
         }
@@ -642,8 +656,8 @@ impl App {
             && layout.key.view == page.view.revision
             && matches!(&page.state, PageState::Ready(tree) if tree.revision == layout.key.revision)
         {
-            let pad = page_pad(page);
-            layout.reveal(page, key, None, (area.h, pad));
+            let (pad_top, pad_bottom) = page_pad(page);
+            layout.reveal(page, key, None, (area.h, pad_top, pad_bottom), false);
         } else {
             page.view.reveal = Some(Reveal::Node(key.to_owned()));
         }
@@ -656,7 +670,7 @@ impl App {
             PageAction::Activate if !enter => return None,
             PageAction::Activate => self.send_page_event(doc, PageEvent::Activate(key.clone())),
             PageAction::Tabs => self.toggle_page_tab(doc, &key),
-            action => self.run_page_action(doc, action),
+            action => self.run_page_action(doc, action, self.pointer.modifiers),
         }
         Some(key)
     }

@@ -196,7 +196,7 @@ fn can_check(row: &PopupRow) -> bool {
         } => *checked || *checkable,
         PopupRow::Submenu { checked, .. } => *checked,
         PopupRow::Entry { .. } => true,
-        PopupRow::Separator | PopupRow::Query(_) | PopupRow::Grid(_) => false,
+        PopupRow::Separator | PopupRow::Header(_) | PopupRow::Query(_) | PopupRow::Grid(_) => false,
     }
 }
 
@@ -235,6 +235,7 @@ fn measure(
         h += row_height(row);
         let (row_lead, text) = match row {
             PopupRow::Separator => continue,
+            PopupRow::Header(title) => (check, frame.measure(Font::ui(small).bold(), title)),
             PopupRow::Grid(_) => {
                 w = w.max(grid_width());
                 continue;
@@ -245,11 +246,9 @@ fn measure(
                     .subtitle
                     .as_deref()
                     .map_or(0.0, |s| frame.measure(Font::ui(small), s));
-                let key = if key.is_empty() {
-                    0.0
-                } else {
-                    KEY_GAP + frame.measure(Font::ui(small), key)
-                };
+                let key = key.as_ref().map_or(0.0, |(_, text)| {
+                    KEY_GAP + frame.measure(Font::ui(small), text)
+                });
                 (check + row_icon_width(row), title.max(subtitle) + key)
             }
             PopupRow::Submenu { label, .. } => (
@@ -296,7 +295,7 @@ fn icon_column(rows: &[PopupRow]) -> f32 {
                 }
             }
             PopupRow::Entry { .. } => has_item = true,
-            PopupRow::Separator | PopupRow::Query(_) | PopupRow::Grid(_) => {}
+            PopupRow::Separator | PopupRow::Header(_) | PopupRow::Query(_) | PopupRow::Grid(_) => {}
         }
     }
     if has_item { ICON_COLUMN } else { 0.0 }
@@ -306,6 +305,7 @@ fn icon_column(rows: &[PopupRow]) -> f32 {
 fn row_height(row: &PopupRow) -> f32 {
     match row {
         PopupRow::Separator => SEPARATOR,
+        PopupRow::Header(_) => 22.0,
         PopupRow::Grid(cells) => grid_height(cells),
         PopupRow::Item { label, .. } if label.subtitle.is_some() => ROW_TALL,
         _ => ROW,
@@ -317,7 +317,7 @@ fn row_height(row: &PopupRow) -> f32 {
 fn text_line(app: &App, row: Option<(&PopupRow, &Rect)>, last: bool) -> Option<(Rect, Font)> {
     let (row, rect) = row?;
     match row {
-        PopupRow::Separator | PopupRow::Grid(_) => None,
+        PopupRow::Separator | PopupRow::Header(_) | PopupRow::Grid(_) => None,
         PopupRow::Item { label, .. } if last && label.subtitle.is_some() => {
             let line = Rect::new(rect.x, rect.y + ROW - 6.0, rect.w, ROW - 4.0);
             Some((line, Font::ui(app.fonts.ui_small)))
@@ -363,6 +363,13 @@ fn draw_level(
             continue;
         }
         let (title, subtitle, icon, checked, enabled, danger, key, submenu) = match row {
+            PopupRow::Header(title) => {
+                let font = Font::ui(app.fonts.ui_small).bold();
+                let x = rect.x + check;
+                let base = ui_baseline(app, *rect, app.fonts.ui_small);
+                frame.text(font, (x, base), title, p.text_dim, clip);
+                continue;
+            }
             PopupRow::Separator => {
                 let y = separator_y(app, frame, level, i, *rect);
                 let width = rect.w - 2.0 * SEPARATOR_INSET;
@@ -422,7 +429,7 @@ fn draw_level(
                 *checked,
                 *enabled,
                 *danger,
-                key.as_str(),
+                key.as_ref().map_or("", |(_, text)| text.as_str()),
                 false,
             ),
             PopupRow::Submenu {
@@ -480,7 +487,11 @@ fn draw_level(
         let hovered = level.hover == Some(i);
         if hovered {
             let band = rect.inset(ROW_INSET, 1.0);
-            let fill = if danger { p.error } else { p.accent_fill };
+            let fill = if danger {
+                p.danger_fill(false)
+            } else {
+                p.accent_fill
+            };
             frame.rect_clipped(band, RADIUS_ROW, fill, clip);
         }
         let (ink, dim, icon_tint) = if hovered {
@@ -518,7 +529,9 @@ fn draw_level(
             room -= KEY_GAP / 2.0;
         }
         let sample = match row {
-            PopupRow::Item { font: true, .. } if hovered => fonts.get(title),
+            PopupRow::Item {
+                font: Some(family), ..
+            } if hovered => fonts.get(family, title),
             _ => None,
         };
         if let Some(sample) = sample {
@@ -585,13 +598,13 @@ mod tests {
                 tooltip: None,
             },
             icon,
-            key: String::new(),
+            key: None,
             enabled: true,
             checked: false,
             checkable: false,
             danger: false,
             tag: 1,
-            font: false,
+            font: None,
         }
     }
 

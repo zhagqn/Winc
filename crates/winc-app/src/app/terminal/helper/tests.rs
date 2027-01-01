@@ -29,7 +29,7 @@ impl App {
         let log = dir.join(format!("sent-{number}.bin"));
         let script = dir.join(format!("record-{number}.sh"));
         let body = format!(
-            "#!/bin/sh\ncat > '{0}' && touch '{0}.done'\n",
+            "#!/bin/sh\nexec > '{}'\ncat && printf DONE\n",
             log.display()
         );
         winc_backend::testing::write_script(&script, &body);
@@ -56,15 +56,17 @@ impl App {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let finished =
-                self.terminal.client.is_none() && log.with_extension("bin.done").exists();
+            let bytes = std::fs::read(log).unwrap_or_default();
+            let finished = bytes
+                .strip_suffix(b"DONE")
+                .filter(|_| self.terminal.client.is_none());
             let mut decoder = Decoder::default();
-            decoder.push(&std::fs::read(log).unwrap_or_default());
+            decoder.push(finished.unwrap_or(&bytes));
             let mut sent = Vec::new();
             while let Ok(Some(message)) = decoder.next_message::<ToHelper>() {
                 sent.push(message);
             }
-            if finished || sent.last() == Some(&mark) {
+            if finished.is_some() || sent.last() == Some(&mark) {
                 sent.retain(|m| !is_mark(m));
                 return sent;
             }
@@ -94,7 +96,13 @@ fn launched(
     windows: bool,
 ) -> (Option<String>, Vec<String>, String) {
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
-    let launch = launch(shell, cwd.as_bytes().to_vec(), windows, Integration::Off);
+    let launch = launch(
+        shell,
+        cwd.as_bytes().to_vec(),
+        windows,
+        Integration::Off,
+        false,
+    );
     (
         launch.program.as_deref().map(text),
         launch.args.iter().map(|arg| text(arg)).collect(),
@@ -138,6 +146,38 @@ fn opens_ignore_local_tabs_and_warn_for_disconnected_ssh_tabs() {
     assert_eq!(app.editor.tab_count(), count);
     let notice = t!("workspace-remote-lost", host = target.as_str());
     assert_eq!(app.notices.text(), Some(notice.as_str()));
+}
+
+#[test]
+fn open_url_ignores_local_or_invalid_requests_and_forwards_remote_loopback() {
+    let mut app = App::for_test(
+        winc_editor::Editor::default(),
+        winc_config::Config::default(),
+    );
+    app.terminal.tabs.push(TermTab::new(1, Size::default()));
+    let mut ssh = TermTab::new(2, Size::default());
+    let target = winc_backend::Target::new("terminal-open-url-offline").unwrap();
+    ssh.remote_target = Some(target.clone());
+    app.terminal.tabs.push(ssh);
+    let open = |tab, url: &str| FromHelper::Event {
+        tab,
+        event: Event::OpenUrl(url.to_owned()),
+    };
+    for (tab, url) in [
+        (1, "http://localhost:5000"),
+        (3, "http://localhost:5000"),
+        (2, "file:///etc/passwd"),
+        (2, "http://localhost:5000/\n"),
+    ] {
+        app.terminal_message(open(tab, url));
+        assert!(app.notices.is_empty(), "{tab}:{url}");
+    }
+    app.terminal_message(open(2, "http://localhost:5000"));
+    assert!(
+        app.notices
+            .text()
+            .is_some_and(|text| text.contains(target.as_str()) && text.contains("5000"))
+    );
 }
 
 #[test]
@@ -253,7 +293,7 @@ fn a_windows_host_gets_a_command_its_login_shell_understands() {
     );
     assert_eq!(
         command(Shell::PowerShell, None),
-        r"$env:COLORTERM = 'truecolor'; Set-Location -LiteralPath 'C:\Users\me\My App'; & (Get-Process -Id $PID).Path -NoLogo"
+        r"$env:COLORTERM = 'truecolor'; Set-Location -ErrorAction Stop -LiteralPath 'C:\Users\me\My App'; & (Get-Process -Id $PID).Path -NoLogo"
     );
     // 含空格的程序路径：cmd 中加双引号，PowerShell 中加单引号并经调用运算符启动。
     let bash = Some(r#""C:\Program Files\Git\bin\bash.exe" --login -i"#);
@@ -263,7 +303,7 @@ fn a_windows_host_gets_a_command_its_login_shell_understands() {
     );
     assert_eq!(
         command(Shell::PowerShell, bash),
-        r"$env:COLORTERM = 'truecolor'; Set-Location -LiteralPath 'C:\Users\me\My App'; & 'C:\Program Files\Git\bin\bash.exe' '--login' '-i'"
+        r"$env:COLORTERM = 'truecolor'; Set-Location -ErrorAction Stop -LiteralPath 'C:\Users\me\My App'; & 'C:\Program Files\Git\bin\bash.exe' '--login' '-i'"
     );
 }
 
@@ -272,7 +312,7 @@ fn a_docker_container_opens_docker_exec_locally_and_over_ssh() {
     let local = winc_backend::Target::docker("my-dev", None).unwrap();
     let local_at =
         winc_backend::locate(&winc_backend::virtual_path(&local, b"/workspace")).unwrap();
-    let launch = remote_launch(&local_at, Integration::Off, None, None, None);
+    let launch = remote_launch(&local_at, Integration::Off, None, None, None, false);
     assert_eq!(launch.program.as_deref(), Some(&b"docker"[..]));
     let args: Vec<String> = launch
         .args
@@ -286,7 +326,7 @@ fn a_docker_container_opens_docker_exec_locally_and_over_ssh() {
     let remote = winc_backend::Target::docker("gpu-box", Some(&host)).unwrap();
     let remote_at =
         winc_backend::locate(&winc_backend::virtual_path(&remote, b"/srv/app")).unwrap();
-    let launch = remote_launch(&remote_at, Integration::Off, None, None, None);
+    let launch = remote_launch(&remote_at, Integration::Off, None, None, None, false);
     assert_eq!(launch.program.as_deref(), Some(&b"ssh"[..]));
     let args: Vec<String> = launch
         .args

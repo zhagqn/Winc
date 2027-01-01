@@ -391,16 +391,14 @@ impl App {
             || md.toc_list.track.contains(x, y)
     }
 
-    /// 返回当前生效的钉住 Markdown 目录自定义宽度（拖动期间用临时值，否则用持久化状态）。
     pub(crate) fn markdown_toc_width(&self) -> Option<f32> {
-        self.dragging_markdown_toc()
-            .then_some(self.preview.markdown.toc_drag_width)
-            .flatten()
-            .or(self.state.markdown_toc_width)
+        self.preview
+            .markdown
+            .toc_width
             .filter(|w| w.is_finite() && *w > 0.0)
     }
 
-    /// 拖动 Markdown 钉住目录右边缘时按目标宽度更新临时宽度。
+    /// 拖动 Markdown 钉住目录右边缘时按目标宽度更新当前窗口。
     pub(in crate::app) fn drag_markdown_toc(&mut self, wanted: f32) {
         let min = crate::view::preview::markdown::TOC_PINNED_MIN;
         let max = self
@@ -408,24 +406,13 @@ impl App {
             .markdown
             .toc_max_width
             .clamp(min, crate::view::preview::markdown::TOC_PINNED_MAX);
-        self.preview.markdown.toc_drag_width = Some(wanted.clamp(min, max).round());
+        self.preview.markdown.toc_width = Some(wanted.clamp(min, max).round());
         self.request_redraw();
-    }
-
-    /// 拖动 Markdown 钉住目录结束：把最终宽度记进状态文件。
-    pub(in crate::app) fn remember_markdown_toc_width(&mut self) {
-        if let Some(width) = self.preview.markdown.toc_drag_width.take() {
-            let width = width.round();
-            self.update_state(move |state| state.markdown_toc_width = Some(width));
-        }
     }
 
     /// 双击 Markdown 钉住目录右边缘：恢复自动适配宽度。
     pub(in crate::app) fn reset_markdown_toc_width(&mut self) {
-        self.preview.markdown.toc_drag_width = None;
-        if self.state.markdown_toc_width.is_some() {
-            self.update_state(|state| state.markdown_toc_width = None);
-        }
+        self.preview.markdown.toc_width = None;
         self.request_redraw();
     }
 

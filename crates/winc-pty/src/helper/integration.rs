@@ -37,59 +37,6 @@ const WSL_ENV: &[u8] =
 /// 环境变量表，每项是（键，值）。
 type Env = Vec<(Vec<u8>, Vec<u8>)>;
 
-#[cfg(unix)]
-pub(super) struct Tmux {
-    bin: std::path::PathBuf,
-    session: String,
-}
-
-#[cfg(unix)]
-impl Tmux {
-    pub(super) fn from_env(env: &[(Vec<u8>, Vec<u8>)]) -> Option<Self> {
-        if super::lookup(env, b"WINC_TMUX") != Some(b"1") {
-            return None;
-        }
-        let session = std::str::from_utf8(super::lookup(env, b"WINC_TMUX_SESSION")?).ok()?;
-        let suffix = session.strip_prefix("winc-")?;
-        if suffix.is_empty()
-            || !suffix
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        {
-            return None;
-        }
-        let bin = Path::new(std::ffi::OsStr::from_bytes(super::lookup(
-            env,
-            b"WINC_TMUX_BIN",
-        )?));
-        bin.is_absolute().then(|| Self {
-            bin: bin.to_owned(),
-            session: session.to_owned(),
-        })
-    }
-
-    pub(super) fn stop(&self, pid: super::pty::Pid) -> io::Result<std::process::Child> {
-        use std::process::{Command, Stdio};
-        let target = format!("={}", self.session);
-        let owned = "#{==:#{@winc-session},#{session_name}}";
-        let alone = "#{==:#{session_attached},1}";
-        let client = format!("#{{==:#{{client_pid}},{pid}}}");
-        let safe = format!("#{{&&:{owned},#{{&&:{alone},{client}}}}}");
-        Command::new(&self.bin)
-            .args([
-                "if-shell",
-                "-F",
-                "-t",
-                &format!("{target}:"),
-                &safe,
-                &format!("kill-session -t {target}"),
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .spawn()
-    }
-}
-
 /// 按 shell 的名字（`program` 的最后一段）准备注入：写好脚本，改 `env`、`args`、`login`。
 ///
 /// 返回脚本报告命令行时附带的随机数，没有注入时返回 `None`。只给不带参数的 shell 注入；带了
@@ -107,16 +54,6 @@ pub fn inject(
     }
     let name = program.rsplit(|&b| b == b'/').next().unwrap_or(program);
     let path = Path::new(std::ffi::OsStr::from_bytes(dir));
-    if super::lookup(env, b"WINC_TMUX") == Some(b"1") {
-        let launcher = [("tmux.sh", include_str!("../../shell/tmux.sh"))];
-        if let Err(error) = write_scripts(path, &launcher) {
-            eprintln!(
-                "winc-pty: 无法写入 tmux 启动脚本（{}）：{error}",
-                path.display()
-            );
-            return None;
-        }
-    }
     prepare(name, path, dir, args, login, env)
 }
 
@@ -186,13 +123,7 @@ fn prepare(
         );
         return None;
     }
-    let nonce = match nonce() {
-        Ok(nonce) => nonce,
-        Err(error) => {
-            eprintln!("winc-pty: 无法生成 shell 集成的随机数：{error}");
-            return None;
-        }
-    };
+    let nonce = nonce()?;
     set(env, b"WINC_NONCE", nonce.clone().into_bytes());
     let path = |relative: &str| [shown, b"/", relative.as_bytes()].concat();
 
@@ -228,12 +159,24 @@ fn prepare(
     Some(nonce)
 }
 
+/// shell 集成的随机数。只有远端终端另有 `$BROWSER` 和 `GIT_EDITOR` 的随机数。
+#[derive(Debug, PartialEq, Eq)]
+pub struct Nonces {
+    /// 命令块（OSC 133）与 `winc` 文件打开请求的随机数。
+    pub nonce: String,
+    /// `$BROWSER` 助手的独立随机数；命令里不含该记号时为 `None`。
+    pub browser: Option<String>,
+    /// 远端 `GIT_EDITOR` 助手的独立随机数；命令里不含该记号时为 `None`。
+    pub editor: Option<String>,
+}
+
 /// 为经 `ssh`、`docker` 或 `wsl.exe` 在远端启动的 shell 准备注入：`args` 的最后一项（在远端运行的
-/// 命令）里有 [`winc_pty::scripts::REMOTE_NONCE`] 时，把最后一处换成新生成的随机数并返回它。
+/// 命令）里有 [`winc_pty::scripts::REMOTE_NONCE`] 时，把最后一处换成新生成的随机数并返回它；含有
+/// [`winc_pty::scripts::REMOTE_BROWSER_NONCE`] 时一并替换为其独立随机数。
 ///
-/// 脚本已由 winc 经它自己的连接写到远端。命令里没有该记号（没有启用集成、脚本没有写好）时
+/// 脚本已由 winc 经它自己的连接写到远端。命令里没有主记号（没有启用集成、脚本没有写好）时
 /// 不注入，返回 `None`。
-pub fn inject_remote(program: &[u8], args: &mut [Vec<u8>]) -> Option<String> {
+pub fn inject_remote(program: &[u8], args: &mut [Vec<u8>]) -> Option<Nonces> {
     let name = program
         .rsplit(|&b| b == b'/' || b == b'\\')
         .next()
@@ -256,19 +199,44 @@ pub fn inject_remote(program: &[u8], args: &mut [Vec<u8>]) -> Option<String> {
     }
 }
 
-/// 把在远端运行的命令 `command` 中的随机数换成新生成的并返回它，见 [`inject_remote`]。
-pub fn set_remote_nonce(command: &mut Vec<u8>) -> Option<String> {
+/// 把在远端运行的命令 `command` 中的随机数记号换成新生成的随机数并返回它们，见 [`inject_remote`]。
+pub fn set_remote_nonce(command: &mut Vec<u8>) -> Option<Nonces> {
     let mark = winc_pty::scripts::REMOTE_NONCE.as_bytes();
     let at = command.windows(mark.len()).rposition(|part| part == mark)?;
-    let nonce = match nonce() {
-        Ok(nonce) => nonce,
-        Err(error) => {
-            eprintln!("winc-pty: 无法生成 shell 集成的随机数：{error}");
-            return None;
-        }
+    let trailing_token = |limit: usize, token: &[u8]| {
+        command[..limit]
+            .strip_suffix(b" ")
+            .and_then(|prefix| prefix.strip_suffix(token))
+            .filter(|prefix| prefix.is_empty() || prefix.ends_with(b" "))
+            .map(<[u8]>::len)
     };
-    command.splice(at..at + mark.len(), nonce.bytes());
-    Some(nonce)
+    // 启动脚本把三个记号放在一起。目录或其他参数中出现的同名字符串不参与替换。
+    let browser_mark = winc_pty::scripts::REMOTE_BROWSER_NONCE.as_bytes();
+    let editor_mark = winc_pty::scripts::REMOTE_EDITOR_NONCE.as_bytes();
+    let browser_at = trailing_token(at, browser_mark);
+    let editor_at = trailing_token(browser_at.unwrap_or(at), editor_mark);
+    let main = nonce()?;
+    let browser = match browser_at {
+        Some(_) => Some(nonce()?),
+        None => None,
+    };
+    let editor = match editor_at {
+        Some(_) => Some(nonce()?),
+        None => None,
+    };
+    // 从后往前替换，避免前面的字节偏移失效。
+    command.splice(at..at + mark.len(), main.bytes());
+    if let (Some(pos), Some(token)) = (browser_at, &browser) {
+        command.splice(pos..pos + browser_mark.len(), token.bytes());
+    }
+    if let (Some(pos), Some(token)) = (editor_at, &editor) {
+        command.splice(pos..pos + editor_mark.len(), token.bytes());
+    }
+    Some(Nonces {
+        nonce: main,
+        browser,
+        editor,
+    })
 }
 
 /// 为 WSL 发行版的默认 shell 准备注入：写入脚本，并修改 `args`、`env`。
@@ -293,13 +261,7 @@ pub fn inject_wsl(
             return None;
         }
     }
-    let nonce = match nonce() {
-        Ok(nonce) => nonce,
-        Err(error) => {
-            eprintln!("winc-pty: 无法生成 shell 集成的随机数：{error}");
-            return None;
-        }
-    };
+    let nonce = nonce()?;
     set(env, b"WINC_NONCE", nonce.clone().into_bytes());
     args.extend(
         ["--exec", "sh", "-c", WSL_RUN, &text]
@@ -344,9 +306,11 @@ pub fn forward_to_wsl(env: &mut Env) {
 }
 
 /// 生成 128 位的随机数，写成 32 个十六进制数字的字符串。
-fn nonce() -> io::Result<String> {
-    let bytes = random_bytes()?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+fn nonce() -> Option<String> {
+    let bytes = random_bytes()
+        .inspect_err(|error| eprintln!("winc-pty: 无法生成 shell 集成的随机数：{error}"))
+        .ok()?;
+    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 #[cfg(unix)]

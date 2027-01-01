@@ -94,68 +94,172 @@ fn exited_shells_and_a_crashed_helper_restart() {
 }
 
 #[test]
-fn tmux_tabs_are_unique_across_windows_and_reuse_saved_sessions() {
-    if !terminal::tmux_installed() {
-        return;
-    }
-    let open = |session: &winc_config::TerminalSession, shell: &str| {
+fn terminal_splits_survive_project_restart_and_lazy_restore() {
+    use winc_config::{Session, TerminalSession};
+    use winc_editor::panes::Axis;
+
+    let folder = Path::new("/tmp");
+    let open = |session: &TerminalSession| {
         let mut app = blank_app(false);
         app.config.terminal_enabled = Some(true);
-        app.config.terminal_tmux = Some(true);
-        app.config.terminal_shell = Some(shell.into());
         app.attach_idle_helper();
         app.restore_terminal(session);
         app.relayout();
-        app.terminal_session_with_tabs(&[]).unwrap()
+        app
     };
-    let saved = winc_config::TerminalSession {
-        tabs: vec![PathBuf::from("/tmp"); 2],
+    let mut app = open(&TerminalSession {
+        tabs: vec![folder.to_owned(); 3],
+        names: vec!["before".into(), "left".into(), "after".into()],
+        active: 1,
         open: true,
-        ..winc_config::TerminalSession::default()
+        ..TerminalSession::default()
+    });
+    app.split_terminal(None);
+    app.terminal.tab_mut().unwrap().name = "upper".into();
+    app.split_terminal(Some(Axis::Column));
+    app.terminal.tab_mut().unwrap().name = "lower".into();
+    app.focus_terminal_pane(1);
+    app.drag_terminal_split(0, (420.0, 0.0));
+    let lines = |app: &App| {
+        app.terminal_pane_dividers()
+            .into_iter()
+            .map(|divider| divider.line)
+            .collect::<Vec<_>>()
     };
-    let first = open(&saved, "/bin/bash");
-    let second = open(&saved, "/bin/bash");
-    assert!(
-        first
-            .tmux_sessions
-            .iter()
-            .all(|name| name.starts_with("winc-"))
+    let expected = lines(&app);
+    assert_eq!(expected.len(), 2);
+    let mut state = State::default();
+    state.set_session(Session {
+        folder: folder.to_owned(),
+        terminal: app.terminal_session_with_tabs(&[]),
+        ..Session::default()
+    });
+    let state = State::parse(&state.to_json());
+    let saved = state
+        .session_for(folder)
+        .unwrap()
+        .terminal
+        .as_ref()
+        .unwrap();
+    assert_eq!(saved.names, ["before", "left", "upper", "lower", "after"]);
+    let mut reopened = open(saved);
+    assert_eq!(reopened.terminal.tabs.len(), 3);
+    assert_eq!(reopened.terminal.tab().unwrap().name, "upper");
+    assert_eq!(reopened.terminal.tab().unwrap().pane_at(), 1);
+    assert_eq!(lines(&reopened), expected);
+    let round_trip = reopened.terminal_session_with_tabs(&[]).unwrap();
+    assert_eq!(round_trip.names, saved.names);
+    assert_eq!(round_trip.splits, saved.splits);
+    reopened.terminal_helper_gone();
+    reopened.attach_idle_helper();
+    reopened.restart_terminal_tab();
+    assert_eq!(
+        reopened.terminal_session_with_tabs(&[]).unwrap(),
+        round_trip
     );
-    assert_ne!(first.tmux_sessions[0], first.tmux_sessions[1]);
-    assert_ne!(first.tmux_sessions[0], second.tmux_sessions[0]);
-    assert_eq!(open(&first, "/bin/bash").tmux_sessions, first.tmux_sessions);
-    assert_eq!(open(&first, "/bin/sh").tmux_sessions, ["", ""]);
+    assert_eq!(lines(&reopened), expected);
+    reopened.toggle_terminal_position();
+    assert!(
+        reopened
+            .terminal_pane_dividers()
+            .iter()
+            .all(|divider| divider.column)
+    );
+
+    let mut hidden = round_trip;
+    hidden.open = false;
+    let waiting = open(&hidden);
+    assert!(waiting.terminal.tabs.is_empty());
+    assert_eq!(waiting.terminal_session_with_tabs(&[]), Some(hidden));
 }
 
 #[test]
-fn explicit_tmux_tab_close_forgets_both_nonlast_and_last_sessions() {
-    use winc_pty::protocol::ToHelper;
+fn partial_editor_split_keeps_all_shells() {
+    let state = State::parse(
+        r#"{"session":{"folder":"/tmp","files":[],"terminal":{
+        "tabs":["/tmp","/tmp","/tmp"],"names":["one","two","three"],
+        "groups":[{"tabs":3,"editor":{"pane":0,"tab":0,"active":true}}],
+        "splits":[null,{"axis":"row","children":[{"share":1,"layout":true},{"share":1,"layout":false}]}]
+    }}}"#,
+    );
+    let session = state.session_for(Path::new("/tmp")).unwrap();
+    let mut app = blank_app(false);
+    app.config.terminal_enabled = Some(true);
+    app.attach_idle_helper();
+    app.restore_terminal(session.terminal.as_ref().unwrap());
+    app.relayout();
+    let saved = app.terminal_session_with_tabs(&[]).unwrap();
+    assert_eq!(saved.names, ["one", "two", "three"]);
+    assert!(saved.groups[0].editor.is_some());
+}
 
-    if !terminal::tmux_installed() {
-        return;
-    }
-    let dir = sample_folder("terminal-tmux-reopen");
+#[test]
+fn keep_running_only_applies_to_new_local_shells() {
+    let dir = sample_folder("keep-default");
     let mut app = app_with(&dir.join("short.rs"), false);
     app.store.state_path = Some(dir.join("state.json"));
     app.config.terminal_enabled = Some(true);
-    app.config.terminal_tmux = Some(true);
+    app.config.terminal_keep_running = Some(true);
+    app.config.terminal_shell_integration = Some(false);
+    app.attach_idle_helper();
+    let saved = winc_config::TerminalSession {
+        tabs: vec![dir.clone(); 3],
+        kept: vec!["existing".into(), String::new()],
+        open: true,
+        ..Default::default()
+    };
+    app.restore_terminal(&saved);
+    app.relayout();
+    let sessions = |app: &App| app.terminal_session_with_tabs(&[]).unwrap();
+    let restored = sessions(&app);
+    assert_eq!(restored.kept, ["existing", "", ""]);
+    app.new_terminal_tab_in(Vec::new());
+    let id = app.terminal.tab().unwrap().id;
+    assert_eq!(app.terminal_keeps_running(id), Some(true));
+    assert!(!sessions(&app).kept[3].is_empty());
+    assert_ne!(sessions(&app).kept[3], restored.kept[0]);
+    app.keep_terminal(id, false);
+    assert_eq!(app.config.terminal_keep_running, Some(true));
+    assert_eq!(app.terminal_keeps_running(id), Some(false));
+    assert!(sessions(&app).kept[3].is_empty());
+    app.config.terminal_keep_running = Some(false);
+    app.new_terminal_tab_in(Vec::new());
+    assert!(sessions(&app).kept[4].is_empty());
+    app.config.terminal_keep_running = Some(true);
+    app.config.terminal_restore_session = Some(false);
+    app.new_terminal_tab_in(Vec::new());
+    assert!(sessions(&app).kept[5].is_empty());
+    drop(app);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_kept_tab_close_forgets_both_nonlast_and_last_sessions() {
+    use winc_pty::protocol::ToHelper;
+
+    let dir = sample_folder("terminal-keep-reopen");
+    let mut app = app_with(&dir.join("short.rs"), false);
+    app.store.state_path = Some(dir.join("state.json"));
+    app.config.terminal_enabled = Some(true);
+    app.config.terminal_keep_running = Some(true);
     app.config.terminal_shell = Some("/bin/zsh".into());
     let log = app.attach_recording_helper(&dir);
     app.click_terminal_button();
     app.new_terminal_tab_in(Vec::new());
     let first = app.terminal.tabs[0].id;
     let last = app.terminal.tabs[1].id;
-    let original = app.terminal.tabs[1].tmux_session.clone().unwrap();
+    let original = app.terminal_session_with_tabs(&[]).unwrap().kept[1].clone();
     assert!(app.window.session_due);
     app.record_session(false);
     app.close_terminal_tab(0);
     assert!(app.terminal.primary.open);
     assert_eq!(app.terminal.tab().unwrap().id, last);
     let sent = app.sent_to_helper(&log);
-    assert!(sent.contains(&ToHelper::Stop { tab: first }));
+    assert!(sent.contains(&ToHelper::Close { tab: first }));
     assert!(!sent.contains(&ToHelper::Stop { tab: last }));
     assert_eq!(
-        app.terminal_session_with_tabs(&[]).unwrap().tmux_sessions,
+        app.terminal_session_with_tabs(&[]).unwrap().kept,
         std::slice::from_ref(&original)
     );
     app.close_terminal_tab(0);
@@ -166,10 +270,7 @@ fn explicit_tmux_tab_close_forgets_both_nonlast_and_last_sessions() {
         .into_iter()
         .filter(|message| matches!(message, ToHelper::Stop { tab } | ToHelper::Close { tab } if *tab == last))
         .collect();
-    assert_eq!(
-        last_messages,
-        [ToHelper::Stop { tab: last }, ToHelper::Close { tab: last }]
-    );
+    assert_eq!(last_messages, [ToHelper::Close { tab: last }]);
     assert!(app.terminal.want.is_empty());
     assert!(app.terminal_session_with_tabs(&[]).is_none());
     app.prepare_exit();
@@ -178,28 +279,24 @@ fn explicit_tmux_tab_close_forgets_both_nonlast_and_last_sessions() {
     let mut reopened = app_with(&dir.join("short.rs"), false);
     reopened.config = app.config.clone();
     reopened.state = state;
+    reopened.store.state_path = Some(dir.join("state.json"));
     let log = reopened.attach_recording_helper(&dir);
     reopened.restore_terminal_for_window();
     reopened.click_terminal_button();
     assert_eq!(reopened.terminal.tabs.len(), 1);
-    let fresh = reopened
-        .terminal
-        .tab()
-        .unwrap()
-        .tmux_session
-        .clone()
-        .unwrap();
+    let fresh = reopened.terminal_session_with_tabs(&[]).unwrap().kept[0].clone();
+    assert!(!fresh.is_empty());
     assert_ne!(fresh, original);
     reopened.restart_terminal_tab();
     assert!(
-        !reopened
+        reopened
             .sent_to_helper(&log)
             .iter()
-            .any(|message| matches!(message, ToHelper::Stop { .. }))
+            .all(|message| !matches!(message, ToHelper::Stop { .. }))
     );
-    assert_eq!(
-        reopened.terminal.tab().unwrap().tmux_session.as_ref(),
-        Some(&fresh)
+    assert_ne!(
+        reopened.terminal_session_with_tabs(&[]).unwrap().kept[0],
+        fresh
     );
     reopened.terminal_message(FromHelper::Exited {
         tab: reopened.terminal.tab().unwrap().id,
@@ -212,22 +309,19 @@ fn explicit_tmux_tab_close_forgets_both_nonlast_and_last_sessions() {
 }
 
 #[test]
-fn tmux_preserves_both_project_tabs_across_quit_and_window_close() {
-    if !terminal::tmux_installed() {
-        return;
-    }
-    let dir = sample_folder("terminal-tmux-project");
+fn keep_preserves_both_project_tabs_across_quit_and_window_close() {
+    let dir = sample_folder("terminal-keep-project");
     let path = dir.join("short.rs");
     let mut app = app_with(&path, false);
     let folder = app.session_key().unwrap();
     app.store.state_path = Some(dir.join("state.json"));
     app.config.terminal_enabled = Some(true);
-    app.config.terminal_tmux = Some(true);
+    app.config.terminal_keep_running = Some(true);
     app.config.terminal_shell = Some("/bin/bash".into());
     app.attach_idle_helper();
     app.click_terminal_button();
     app.new_terminal_tab_in(Vec::new());
-    let sessions = |app: &App| app.terminal_session_with_tabs(&[]).unwrap().tmux_sessions;
+    let sessions = |app: &App| app.terminal_session_with_tabs(&[]).unwrap().kept;
     let original = sessions(&app);
     assert_eq!(original.len(), 2);
     assert_ne!(original[0], original[1]);
@@ -240,6 +334,7 @@ fn tmux_preserves_both_project_tabs_across_quit_and_window_close() {
     let mut reopened = app_with(&path, false);
     reopened.config = app.config.clone();
     reopened.state = State::load_from(&dir.join("state.json"));
+    reopened.store.state_path = Some(dir.join("state.json"));
     reopened.attach_idle_helper();
     reopened.restore_terminal_for_window();
     reopened.relayout();
@@ -259,59 +354,6 @@ fn tmux_preserves_both_project_tabs_across_quit_and_window_close() {
 }
 
 #[test]
-fn standalone_tmux_restores_only_local_sessions_without_editor_files() {
-    let mut app = blank_app(false);
-    app.config.terminal_tmux = Some(true);
-    show_terminal(&mut app, "");
-    app.terminal.width = 552.0;
-    app.terminal.height = 315.0;
-    app.window.terminal_right = Some(true);
-    app.terminal.tabs[0].tmux_session = Some("winc-local".into());
-    add_tab(&mut app, "ssh", "");
-    app.terminal.tabs[1].set_remote_target(Some(winc_backend::Target::new("devbox").unwrap()));
-    let mut state = State::default();
-    state.standalone = app.standalone_session(true);
-    let mut reopened = blank_app(false);
-    reopened.config = app.config.clone();
-    reopened.state = State::parse(&state.to_json());
-    reopened.restore_panel_sizes(true);
-    assert!(reopened.terminal_right());
-    assert_eq!(
-        (reopened.terminal.width, reopened.terminal.height),
-        (552.0, 315.0)
-    );
-    let saved = reopened.state.standalone.as_ref().unwrap();
-    assert!(saved.tabs.is_empty());
-    reopened.opening.standalone_terminal = saved.terminal.clone();
-    reopened.restore_terminal_for_window();
-    assert_eq!(reopened.terminal.want.len(), 1);
-    assert_eq!(
-        reopened.terminal.want_tmux_sessions[0].as_deref(),
-        Some("winc-local")
-    );
-    app.config.terminal_restore_session = Some(false);
-    assert!(app.standalone_session(true).is_none());
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn standalone_tmux_survives_window_close_before_quit() {
-    let mut app = blank_app(false);
-    app.config.terminal_tmux = Some(true);
-    show_terminal(&mut app, "");
-    app.terminal.tabs[0].tmux_session = Some("winc-home".into());
-    app.request_close_window();
-    assert!(app.window.hidden);
-    let saved = app.standalone_session(true).unwrap().terminal.unwrap();
-    assert_eq!(saved.tmux_sessions, ["winc-home"]);
-    app.reopen_window();
-    assert_eq!(
-        app.terminal.want_tmux_sessions[0].as_deref(),
-        Some("winc-home")
-    );
-}
-
-#[test]
 fn showing_a_window_waits_for_project_terminal_restore() {
     let dir = sample_folder("terminal-window-restore");
     let mut app = app_with(&dir.join("short.rs"), false);
@@ -319,21 +361,17 @@ fn showing_a_window_waits_for_project_terminal_restore() {
     app.terminal.primary.open = true;
     app.window.hidden = true;
     app.disk.restoring = Some(dir.clone());
-    app.opening.standalone_terminal = Some(winc_config::TerminalSession::default());
     app.show_window();
-    assert!(app.opening.standalone_terminal.is_none());
     assert!(app.terminal.want.is_empty());
     app.disk.restoring = None;
     app.switch_terminal(Some(&winc_config::TerminalSession {
         tabs: vec![dir.clone(); 2],
-        tmux_sessions: vec!["winc-first".into(), "winc-second".into()],
+        kept: vec!["first".into(), "second".into()],
         ..winc_config::TerminalSession::default()
     }));
     assert_eq!(app.terminal.want.len(), 2);
-    assert_eq!(
-        app.terminal.want_tmux_sessions[1].as_deref(),
-        Some("winc-second")
-    );
+    let saved = app.terminal_session_with_tabs(&[]).unwrap();
+    assert_eq!(saved.kept, ["first", "second"]);
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();
 }

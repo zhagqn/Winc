@@ -77,7 +77,12 @@ impl PageRow {
             | RowKind::Progress { caption: lines, .. } => lines.bytes(),
             RowKind::Container { content, .. } => content.bytes(),
             RowKind::Rich(r) => r.bytes(),
-            RowKind::Code(lines) => lines.bytes(),
+            RowKind::Code(lines, action) => {
+                lines.bytes()
+                    + action
+                        .as_ref()
+                        .map_or(0, crate::app::plugins::pages::CodeAction::bytes)
+            }
             RowKind::List { items, .. } => {
                 bytes(items) + items.iter().map(|i| i.lines.bytes() + 32).sum::<usize>()
             }
@@ -98,7 +103,8 @@ impl PageRow {
 
 impl PageLayout {
     fn frozen_bytes(&self) -> usize {
-        self.frozen.as_ref().map_or(0, |(blocks, _)| {
+        self.frozen.as_ref().map_or(0, |old| {
+            let blocks = &old.blocks;
             bytes(blocks) + blocks.iter().map(|b| b.laid.bytes()).sum::<usize>()
         })
     }
@@ -310,7 +316,11 @@ mod tests {
             cache: HashMap::new(),
             named: HashMap::new(),
             pending: true,
-            frozen: Some((Vec::new(), 120.0)),
+            frozen: Some(Frozen {
+                blocks: Vec::new(),
+                height: 120.0,
+                version: (0, 0),
+            }),
             too_large: false,
             progress: Progress::default(),
             sections: HashMap::new(),

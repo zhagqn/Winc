@@ -122,10 +122,10 @@ impl App {
             caches: crate::app::editor::EditorCaches {
                 sticky_cache: std::collections::HashMap::new(),
                 wraps: Arc::default(),
+                wrap_match: None,
                 compares: Default::default(),
                 minimap: Default::default(),
-                max_scroll_x: None,
-                line_widths: ((winc_editor::DocumentId(0), 0, 0, 0), Default::default()),
+                line_widths: Default::default(),
                 ruler_cache: std::collections::HashMap::new(),
                 word_cache: std::collections::HashMap::new(),
                 highlight_pending: false,
@@ -177,6 +177,7 @@ impl App {
                 outline: OutlineState::default(),
                 open_editors: Default::default(),
                 sections: Default::default(),
+                saved_panel: None,
             },
             scroll: crate::app::scroll::ScrollState {
                 bars: Scrollbars::default(),
@@ -216,6 +217,7 @@ impl App {
             snippet: None,
             vim: None,
             bars: crate::app::editor::InputBars {
+                sessions: Default::default(),
                 search: Search::default(),
                 find: Default::default(),
                 goto_input: None,
@@ -226,6 +228,7 @@ impl App {
             search_dialog: Default::default(),
             hits: Default::default(),
             disk: crate::app::workspace::DiskState {
+                project_watch: None,
                 watcher: None,
                 extra_watchers: Vec::new(),
                 doc_watchers: Vec::new(),
@@ -281,6 +284,8 @@ impl App {
                 frame_log: crate::frame_log::FrameLog::from_env(),
                 presented: 0,
                 dirty: true,
+                page_moving: false,
+                page_spinning: false,
                 incremental: Default::default(),
                 after_paint: None,
             },
@@ -296,13 +301,15 @@ impl App {
                 parent_bounds: None,
                 fullscreen: false,
                 terminal: false,
-                standalone_terminal: None,
                 #[cfg(all(unix, not(target_os = "macos")))]
                 activation: None,
                 #[cfg(all(unix, not(target_os = "macos")))]
                 handoff: None,
             },
         };
+        app.apply_saved_search_options();
+        app.apply_encoding_settings();
+        app.apply_hidden_files();
         if app.config.vim_enabled == Some(true) {
             app.vim_apply_config();
         }

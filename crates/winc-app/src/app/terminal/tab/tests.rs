@@ -2,18 +2,6 @@
 
 use super::*;
 
-#[test]
-fn tmux_titles_are_not_foreground_processes() {
-    let mut tab = tab_with(&[""], &[]);
-    tab.process = "tmux".into();
-    assert_eq!(tab.busy(), Some("tmux"));
-    tab.tmux_session = Some("winc-test".into());
-    for title in ["", "zsh", "codex", "pnpm dev"] {
-        tab.set_title(title.into());
-        assert_eq!(tab.busy(), None);
-    }
-}
-
 fn tab_with(screen: &[&str], history: &[&str]) -> TermTab {
     let size = Size {
         cols: 20,

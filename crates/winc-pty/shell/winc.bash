@@ -36,22 +36,6 @@ if [[ -z $_winc_hooked ]]; then
   _winc_hooked=1
   _winc_running=
   _winc_at_prompt=
-  _winc_start_tmux() {
-    [[ $WINC_TMUX == 1 && -z $TMUX ]] || return
-    builtin local session=${WINC_TMUX_SESSION:-winc}
-    builtin local shell=${WINC_TMUX_SHELL:-${SHELL:-/bin/sh}}
-    builtin local tmux=${WINC_TMUX_BIN:-tmux}
-    builtin unset WINC_TMUX WINC_TMUX_SESSION WINC_TMUX_SHELL
-    command -v "$tmux" >/dev/null 2>&1 || return
-    builtin local dir="${BASH_SOURCE[0]%/*}/.."
-    set -- "$shell" -l
-    case ${shell##*/} in
-      bash) set -- "$shell" --rcfile "${BASH_SOURCE[0]}" -i ;;
-      zsh) export ZDOTDIR="$dir/zsh" ;;
-      fish) export XDG_DATA_DIRS="$dir/fish:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" ;;
-    esac
-    exec /bin/sh "$dir/tmux.sh" "$tmux" "$session" "$@"
-  }
   _winc_histnum=$(HISTTIMEFORMAT= builtin history 1)
   [[ $_winc_histnum =~ ^[[:space:]]*([0-9]+) ]] && _winc_histnum=${BASH_REMATCH[1]}
 
@@ -203,7 +187,5 @@ if [[ -z $_winc_hooked ]]; then
   if [[ -z $(builtin trap -p DEBUG) ]]; then
     builtin trap '_winc_preexec "$_"' DEBUG
   fi
-  _winc_start_tmux
-  builtin unset WINC_TMUX_BIN
 fi
 builtin unset _winc_remote_open

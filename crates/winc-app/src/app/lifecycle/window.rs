@@ -115,10 +115,16 @@ impl App {
             }
             return;
         }
+        self.hide_system_window();
+    }
+
+    fn hide_system_window(&mut self) {
         if let Some(window) = &self.window.handle {
             #[cfg(all(unix, not(target_os = "macos")))]
             crate::x11::xim::close(window);
             window.set_visible(false);
+            // 已被遮住的窗口隐藏后可能不再收到 Occluded。此时系统预览也不用保留最后一帧了。
+            self.set_occluded(true);
         }
     }
 
@@ -131,15 +137,83 @@ impl App {
             return;
         }
         self.window.hide_after_fullscreen = false;
-        if self.window.hidden
-            && let Some(window) = &self.window.handle
-        {
-            window.set_visible(false);
+        if self.window.hidden {
+            self.hide_system_window();
         }
     }
 
-    /// 打开 `targets` 里的文件（目录跳过：已经是本窗口的目录），`文件:行:列` 跳到该位置，再把
-    /// 窗口切到前台。
+    /// 直接销毁窗口时系统不一定发来失焦通知。先撤下依赖旧窗口的输入与辅助功能状态。
+    pub(super) fn release_window_input(&mut self) {
+        if self.plugins.is_some() {
+            self.page_interaction(None);
+            self.report_page_focus();
+        }
+        self.clear_tab_number_hints();
+        self.cancel_touch();
+        self.cancel_chord();
+        self.set_recording(false);
+        #[cfg(target_os = "macos")]
+        self.withdraw_selection();
+    }
+
+    /// 系统直接销毁了窗口，未经过关闭确认。只拆下原生资源，保留标签、终端和窗口编号。
+    pub(in crate::app) fn window_destroyed(&mut self) {
+        self.window.focused = false;
+        self.pointer.modifiers = Default::default();
+        self.release_window_input();
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            self.frame.display_link = None;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(window) = &self.window.handle {
+                crate::macos::cancel_sheet(window);
+            }
+            self.link.traffic_lights = None;
+        }
+        #[cfg(windows)]
+        {
+            self.input.touch.window_input = None;
+            self.input.touch.file_drop = None;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(window) = &self.window.handle {
+            crate::x11::xim::close(window);
+        }
+        self.ime = Default::default();
+        self.frame.renderer = None;
+        self.window = WindowState {
+            hidden: self.window.hidden,
+            always_on_top: self.window.always_on_top,
+            settings_only: self.window.settings_only,
+            frame: self.window.frame,
+            session_due: self.window.session_due,
+            // 文件面板的回调仍会交给这个窗口，收到结果前不能再弹出另一个面板。
+            #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+            file_dialog: std::mem::take(&mut self.window.file_dialog),
+            destroyed: true,
+            focused: false,
+            ..WindowState::default()
+        };
+        self.drop_drags();
+        self.cursor_left();
+        self.set_occluded(true);
+
+        // macOS 的最后一个窗口可以等用户从程序坞重开。其他窗口不能留下不可见的编辑会话。
+        if !self.window.hidden
+            && !self.closing.quit_requested
+            && (!cfg!(target_os = "macos")
+                || self.link.shared.others()
+                || self.is_settings_window()
+                || self.closing_pending()
+                || self.asks_before_quit())
+        {
+            self.show_window();
+        }
+    }
+
+    /// 打开 `targets` 里的文件，`文件:行:列` 跳到该位置，再把窗口切到前台。
     pub(crate) fn open_files(&mut self, targets: &[crate::cli::Target]) {
         self.open_files_for_caller(targets, None);
     }
@@ -155,13 +229,15 @@ impl App {
             self.refresh_config_notice(true);
         }
         for target in targets {
-            if self.is_folder(&target.path) {
-                continue;
-            }
-            // 项目文件：窗口已按其第一个目录选定，此处载入项目。
-            if crate::app::workspace::project::is_project(&target.path) {
-                self.open_folder(&target.path);
-                continue;
+            // 本机目录和项目文件已在选窗时处理。远端路径要在连接后才能判断是否为目录。
+            if winc_backend::is_remote(&target.path) {
+                if self.is_folder(&target.path) {
+                    continue;
+                }
+                if winc_config::project_kind(&target.path).is_some() {
+                    self.open_folder(&target.path);
+                    continue;
+                }
             }
             self.open_path_or_new(&target.path, target.pos);
             if answer.is_some()
@@ -276,8 +352,13 @@ impl App {
         if let Some(window) = &self.window.handle {
             window.set_minimized(false);
             #[cfg(all(unix, not(target_os = "macos")))]
-            let activated = (self.opening.activation.take())
-                .is_some_and(|token| crate::wayland::activate(window, token));
+            let activated = (self.opening.activation.take()).is_some_and(|token| {
+                if crate::wayland::is_wayland(window) {
+                    crate::wayland::activate(window, token)
+                } else {
+                    crate::x11::activate(window, &token.into_raw())
+                }
+            });
             #[cfg(not(all(unix, not(target_os = "macos"))))]
             let activated = false;
             if !activated {
@@ -344,6 +425,10 @@ impl App {
     /// 窗口建不起来（系统窗口或渲染器）：还有别的窗口时只放弃这一个（标成关掉，应用层去掉它），
     /// 否则结束。
     pub(super) fn give_up_window(&mut self, event_loop: &ActiveEventLoop) {
+        // 重建失败仍保留原来的文档，用户可以再次尝试。
+        if self.window.destroyed {
+            return;
+        }
         if self.link.shared.others() {
             self.window.handle = None;
             self.window.hidden = true;
@@ -381,7 +466,11 @@ impl App {
         {
             window.set_maximized(true);
         }
+        let changed = self.window.fullscreen != fullscreen;
         self.window.fullscreen = fullscreen;
+        if changed {
+            self.persist_window_frame();
+        }
     }
 
     /// 让窗口进入全屏；macOS 上窗口独占一个桌面空间。
@@ -412,18 +501,12 @@ impl App {
     ///
     /// 置顶不改变界面上的任何内容，因此切换后给出提示。
     pub(in crate::app) fn toggle_always_on_top(&mut self) {
-        use winit::window::WindowLevel;
-
         let Some(window) = &self.window.handle else {
             return;
         };
         let on = !self.window.always_on_top;
         self.window.always_on_top = on;
-        window.set_window_level(if on {
-            WindowLevel::AlwaysOnTop
-        } else {
-            WindowLevel::Normal
-        });
+        window.set_window_level(self.window.level());
         let message = if on {
             winc_i18n::t!("window-always-on-top-on")
         } else {
@@ -446,27 +529,35 @@ impl App {
         }
     }
 
-    /// 重新显示隐藏的窗口，并让它成为前台窗口；窗口没有隐藏时不做任何事。
+    /// 重新显示或成功重建系统窗口后，在首帧前恢复当前会话的可见状态。
+    pub(super) fn resume_window(&mut self) {
+        self.set_occluded(false);
+        if std::mem::take(&mut self.window.hidden) {
+            self.code_subscriptions();
+            #[cfg(target_os = "macos")]
+            {
+                self.window.hide_after_fullscreen = false;
+            }
+            if !self.restoring_tabs() {
+                self.ensure_open_terminal_tab();
+            }
+        }
+    }
+
+    /// 重新显示隐藏的窗口；系统窗口已被销毁时，由应用层在原来的窗口槽位上重建。
     ///
     /// 先在隐藏的窗口上画好一帧（开始页）再显示，不会先显示关闭前的画面。
     pub(in crate::app) fn show_window(&mut self) {
+        if self.window.destroyed {
+            if let Some(key) = self.link.key {
+                self.request_focus(key);
+            }
+            return;
+        }
         if !self.window.hidden {
             return;
         }
-        self.window.hidden = false;
-        self.code_subscriptions();
-        #[cfg(target_os = "macos")]
-        {
-            self.window.hide_after_fullscreen = false;
-        }
-        // 关着时系统当它看不见；显示之前先画好一帧，不等 `Occluded(false)`。
-        self.set_occluded(false);
-        if self.opening.standalone_terminal.is_some() {
-            self.restore_terminal_for_window();
-        }
-        if !self.restoring_tabs() {
-            self.ensure_open_terminal_tab();
-        }
+        self.resume_window();
         self.relayout();
         self.request_redraw();
         self.redraw();
@@ -597,6 +688,7 @@ impl App {
         );
         self.frame.incremental.partial = self.begin_frame_damage(renderer, damage);
         self.prepare_background_hover();
+        (self.frame.page_moving, self.frame.page_spinning) = (false, false);
         let drawn = renderer.draw(|frame| view::draw(self, frame));
         self.end_frame_damage();
         self.end_scroll_frame(scrolled);
@@ -656,7 +748,7 @@ impl App {
         }
         // 切换标签的路径很多，个别没经过 `activate_tab` 的也在绘制之前开始读（见
         // `Document::pending`）。
-        self.load_active_in_background();
+        self.load_before_frame();
         // 当前标签在读：先不画，屏幕上留着上一帧，读好了或到时再画（见 `App::holding_frame`）。
         if self.holding_frame(Instant::now()).is_some() {
             self.disk.loads.held = true;
@@ -675,10 +767,13 @@ impl App {
         };
         let started = Instant::now();
         self.declare_base(&mut renderer);
+        self.disk.loads.drew_prefix = None;
         let drawn = self.draw_scrolled(&mut renderer);
+        let prefix = self.disk.loads.drew_prefix.is_some();
         let elapsed = started.elapsed();
         self.frame.renderer = Some(renderer);
         if !drawn {
+            self.disk.loads.drew_prefix = None;
             self.frame.frame_log.frame_skipped();
             self.retry_frame(started);
             return;
@@ -716,7 +811,10 @@ impl App {
         let table = self.table_find_subject()
             && (self.bars.find.open || self.preview.table_search.has_pending());
         self.frame.dirty |= self.caches.highlight_pending
-            || (searching && !table && !self.bars.search.is_complete())
+            || (searching
+                && !table
+                && !self.bars.search.is_complete()
+                && !self.editor.active().is_some_and(|doc| doc.is_pending()))
             || self.table_find_scanning();
         // 终端查找同样按时间片进行：这一帧之后再找一个时间片，没找完就马上绘制下一帧。
         self.frame.dirty |= self.terminal_find_tick();
@@ -731,14 +829,23 @@ impl App {
         self.after_terminal_frame();
         self.frame.presented += 1;
 
-        let loading = self.editor.active().is_some_and(|d| d.is_pending());
+        let document = self.editor.active();
+        let loading = document.is_some_and(|d| d.is_pending());
         if self.frame.presented >= 2 && !loading && !self.frame.bench.silent() {
             crate::telemetry::start(
                 self.config.telemetry_enabled,
                 self.store.state_path.as_deref(),
             );
         }
-        let next = (self.frame.bench).on_present(self.frame.presented, elapsed, loading);
+        let next = self
+            .frame
+            .bench
+            .on_present(self.frame.presented, elapsed, document, prefix);
+        // 初次绘制时窗口尚未显示。可见帧提交后再探测安装位置，避免磁盘映像拖慢首次呈现。
+        #[cfg(target_os = "macos")]
+        if self.frame.presented == 2 {
+            self.check_install_location();
+        }
         match next {
             Next::Continue => {}
             // 应用层看到以后结束事件循环（测量时只有一个窗口）。
@@ -889,6 +996,8 @@ pub(in crate::app) enum UnseenReclaim {
 /// 系统窗口及其状态：窗口句柄、是否有焦点、是否隐藏、是否由应用绘制窗口按钮、保存的位置。
 pub struct WindowState {
     pub(in crate::app) handle: Option<Arc<Window>>,
+    /// 系统窗口已经销毁，再次显示时只重建宿主，不重新恢复应用会话。
+    pub(crate) destroyed: bool,
     /// 是否由应用绘制标题栏和窗口按钮（见 `lifecycle::title_bar`）。
     pub(crate) controls: bool,
     /// 顶栏两端窗口按钮的排布：各按钮在哪一端、按什么顺序（见 `WindowControls`）。
@@ -937,6 +1046,9 @@ pub struct WindowState {
     /// 当前正在显示的桌面门户文件对话框（见 `App::pick`）：防重入并保持 Wayland 导出标识存活。
     #[cfg(all(unix, not(target_os = "macos")))]
     pub(in crate::app) file_dialog: Option<crate::portal::ParentWindow>,
+    /// 文件面板属于编辑会话，重建系统窗口时仍要等待同一次选择。
+    #[cfg(windows)]
+    pub(in crate::app) file_dialog: crate::windows::FileDialog,
     /// 窗口是否仍处于启动时的遮蔽状态（见 `crate::windows::show_cloaked`）；第一帧提交后解除。
     #[cfg(windows)]
     pub(in crate::app) cloaked: bool,
@@ -957,10 +1069,37 @@ pub struct WindowState {
     pub(in crate::app) corners_supported: bool,
 }
 
+impl WindowState {
+    pub(super) fn level(&self) -> winit::window::WindowLevel {
+        use winit::window::WindowLevel;
+        if self.always_on_top {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        }
+    }
+
+    /// 只由系统面板的结果解除独占，应用内的目录选择也会调用 `on_picked`。
+    pub(super) fn finish_file_dialog(&mut self) {
+        #[cfg(windows)]
+        self.file_dialog.finish(self.handle.as_deref());
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            self.file_dialog = None;
+        }
+    }
+
+    /// 桌面会话即使正在等待重建系统窗口，仍须询问用户。仅无头模式可跳过交互。
+    pub(in crate::app) fn has_ui(&self) -> bool {
+        self.handle.is_some() || self.destroyed
+    }
+}
+
 impl Default for WindowState {
     fn default() -> Self {
         Self {
             handle: None,
+            destroyed: false,
             controls: false,
             buttons: WindowControls::default(),
             focused: true,
@@ -983,8 +1122,8 @@ impl Default for WindowState {
             published: None,
             #[cfg(target_os = "linux")]
             primary: None,
-            #[cfg(all(unix, not(target_os = "macos")))]
-            file_dialog: None,
+            #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
+            file_dialog: Default::default(),
             #[cfg(windows)]
             cloaked: false,
             fullscreen: false,

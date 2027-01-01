@@ -10,6 +10,9 @@ impl App {
             self.panels.sidebar.width = width.max(winc_theme::MIN_PANEL_WIDTH);
         }
         let sizes = self.state.panel_sizes;
+        self.overlays.picker.places_size = sizes.places;
+        self.preview.markdown.toc_width = self.state.markdown_toc_width;
+        self.panels.open_editors.height = (sizes.open_editors > 0.0).then_some(sizes.open_editors);
         if sizes.outline > 0.0 {
             self.panels.outline.height = sizes.outline;
         }

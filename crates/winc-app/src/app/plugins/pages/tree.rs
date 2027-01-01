@@ -15,6 +15,7 @@ mod storage;
 use storage::Index;
 pub(crate) use storage::Nodes;
 
+use super::code::menus::PageMenu;
 use super::code::views::CanvasSpec;
 use super::controls::{Caption, InputKeys, InputKind, Widget};
 use super::item_tree::{ItemTree, MAX_TREE_ITEMS};
@@ -47,6 +48,19 @@ static REVISIONS: AtomicU64 = AtomicU64::new(0);
 /// 返回一个新的内容版本号。
 pub(super) fn next_revision() -> u64 {
     REVISIONS.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// 代码框所属的文档：同一页面中路径相同的代码框按顺序拼成一份文档，交给语言服务器。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CodeDocument {
+    /// 相对路径，从页面的文件所在的目录算起，页面没有文件时从打开的目录算起。
+    pub path: String,
+    /// 不属于代码的行的开头（不计缩进），这些行在文档中为空白。
+    pub skip: Vec<String>,
+    /// 不显示的诊断的代码。
+    pub ignore: Vec<String>,
+    /// 运行这些代码的 Python 解释器。
+    pub python: Option<String>,
 }
 
 /// 文字的提示色调：圆角的底色和进度条的颜色。
@@ -135,7 +149,7 @@ pub(crate) struct Span {
 }
 
 /// 带样式的文字。
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct RichText {
     /// 各段文字连在一起的全文，可以含换行。
     pub text: String,
@@ -163,6 +177,24 @@ impl RichText {
     }
 }
 
+/// 代码块右上角的可选行内动作按钮（如复制到剪贴板、粘贴到终端）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CodeAction {
+    /// 点击时发回插件的标识。
+    pub id: Arc<str>,
+    /// 图标。
+    pub icon: super::ButtonImage,
+    /// 悬停提示。
+    pub tooltip: Option<Arc<str>>,
+}
+
+impl CodeAction {
+    /// 动作按钮在堆上占用的字节数，供节点树和布局内存计量共用。
+    pub(crate) fn bytes(&self) -> usize {
+        self.id.len() + self.icon.bytes() + self.tooltip.as_ref().map_or(0, |t| t.len())
+    }
+}
+
 /// 节点的种类和内容。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum NodeKind {
@@ -184,6 +216,8 @@ pub(crate) enum NodeKind {
         text: String,
         /// 语言标识，没有指定时为空串。
         language: String,
+        /// 右侧可选的紧凑图标按钮。
+        action: Option<CodeAction>,
     },
     /// 链接。
     Link {
@@ -199,14 +233,18 @@ pub(crate) enum NodeKind {
         /// 是否带序号。
         ordered: bool,
     },
-    /// 进度条。
+    /// 进度条或转圈加载指示器。
     Progress {
-        /// 进度，千分之几，范围 0 到 1000。
-        permille: u16,
+        /// 进度，千分之几，范围 0 到 1000；为 `None` 时表示不确定进度的加载条。
+        permille: Option<u16>,
         /// 条上方的说明，可以为空串。
         text: String,
-        /// 条的色调，没有时用强调色。
+        /// 条或转圈的色调，没有时用强调色（转圈默认用次要文字色）。
         tone: Option<Tone>,
+        /// 是否显示为行内 16×20 原生旋转圆弧。
+        spinner: bool,
+        /// 细加载条是否铺满面板左右边缘。
+        bleed: bool,
     },
     /// 按钮，点击时发回节点标识。
     Button {
@@ -218,6 +256,12 @@ pub(crate) enum NodeKind {
         compact: bool,
         /// 是否用强调色绘制。
         primary: bool,
+        /// 是否用轻量无底色样式绘制（悬停时显现底色）。
+        subtle: bool,
+        /// 是否用紧凑药丸标签样式绘制（自动换行、高度 24px）。
+        chip: bool,
+        /// 药丸标签右侧是否绘制内联关闭「×」记号。
+        dismiss: bool,
         /// 是否不可点击。
         disabled: bool,
         /// 悬停时的提示。
@@ -233,12 +277,16 @@ pub(crate) enum NodeKind {
         kind: InputKind,
         /// 代码框的语言标识，未指定语言时为空串，普通输入框为 `None`。
         language: Option<Arc<str>>,
+        /// 代码框所属的文档，不使用语言服务器时为 `None`。
+        document: Option<Arc<CodeDocument>>,
         /// 插件给出的取值。
         value: Arc<String>,
         /// 没有文字时显示的提示，可以为空串。
         placeholder: String,
         /// 是否可以输入多行。
         multiline: bool,
+        /// 多行输入框默认最少显示的行数（1 到 12）。
+        min_lines: u8,
         /// 多行输入框中回车是否提交，此时 Shift+回车换行。
         enter_submits: bool,
         /// 获得焦点时不执行默认动作、改为通知插件的按键。
@@ -247,7 +295,10 @@ pub(crate) enum NodeKind {
         images: bool,
     },
     /// 分隔线。
-    Separator,
+    Separator {
+        /// 是否铺满面板左右边缘。
+        bleed: bool,
+    },
     /// Markdown、公式或表格，由排版引擎排版。
     Typeset(Typeset),
     /// 图片或 SVG。
@@ -264,20 +315,37 @@ pub(crate) enum NodeKind {
         selected: bool,
         /// 是否接收放下的文件，需要标识。
         drop: bool,
+        /// 右键菜单，需要标识，没有时为空。
+        menu: PageMenu,
         /// 是否横排。横排时放不下的子节点换到下一行。
         row: bool,
         /// 子节点之间的间距（逻辑像素），没有时按节点种类而定。
         gap: Option<u16>,
         /// 卡片的选中状态，普通容器没有此值。
         card: Option<bool>,
+        /// 是否用无边框轻底色表面绘制。
+        surface: bool,
+        /// 是否用左侧 1px 细竖线引导轨样式绘制。
+        rail: bool,
+        /// 是否用左齐平紧凑行样式绘制（不缩进内容，悬停底色向外扩出）。
+        flush: bool,
+        /// 是否作为悬浮弹层绘制在锚点上方，不占据文档流高度。
+        float_above: bool,
+        /// 是否展开（为假时收起为零高度，配合标识平滑过渡）。
+        open: bool,
         /// 容器的高度上限，单位为逻辑像素。
         max_height: Option<u32>,
         /// 滚动容器在末尾时随新增内容滚动。
         anchor_end: bool,
+        /// 容器滚到顶或底后，同一次滚动的剩余位移不传递给外层，停顿后再次滚动才传递。
+        /// 只对有标识的容器生效。
+        scroll_contain: bool,
         /// 占满页面或外层容器中兄弟节点之后剩下的高度，内容在容器内滚动。
         grow: bool,
         /// 纵排的容器中子节点横向居中，占满剩余高度的容器中内容不足时纵向也居中。
         center: bool,
+        /// 仅在指针悬停或内部控件聚焦时绘制内容，其余时候保留占位但不显示。
+        hover_reveal: bool,
         /// 绘制在子节点之后、固定在容器可见区域正中的背景图，不参与交互和选择。
         backdrop: Option<Media>,
         /// 子节点。
@@ -287,6 +355,14 @@ pub(crate) enum NodeKind {
     Tabs {
         /// 是否为折叠面板，否则为标签组。
         accordion: bool,
+        /// 折叠面板是否使用轻量无底色披露行样式。
+        subtle: bool,
+        /// 标签条底部分隔线是否铺满面板左右边缘。
+        bleed: bool,
+        /// 标签条底部是否绘制平滑滑动的加载进度条。
+        loading: bool,
+        /// 标签条中每个标签右侧是否显示内联关闭按钮。
+        closable: bool,
         /// 各子节点的标题。
         titles: Arc<Vec<String>>,
         /// 插件给出的打开的子节点，折叠面板可以都不打开。
@@ -518,7 +594,7 @@ impl NodeKind {
                 anim.label_chars + anim.frames.iter().map(Media::text_len).sum::<usize>()
             }
             NodeKind::Box { backdrop, .. } => backdrop.as_ref().map_or(0, Media::text_len),
-            NodeKind::DocumentView(_) | NodeKind::Canvas(_) | NodeKind::Separator => 0,
+            NodeKind::DocumentView(_) | NodeKind::Canvas(_) | NodeKind::Separator { .. } => 0,
         }
     }
 
@@ -558,6 +634,18 @@ impl NodeKind {
                     icon: Some(icon), ..
                 } => icon.bytes(),
                 Self::Link { url: Some(url), .. } => url.capacity(),
+                Self::Input {
+                    document: Some(document),
+                    ..
+                } => {
+                    let lists = [&document.skip, &document.ignore];
+                    size_of::<CodeDocument>()
+                        + document.path.len()
+                        + document.python.as_ref().map_or(0, String::len)
+                        + (lists.into_iter().flatten())
+                            .map(|text| size_of::<String>() + text.len())
+                            .sum::<usize>()
+                }
                 Self::Media(m) => media(m),
                 Self::Box {
                     backdrop: Some(m), ..
@@ -656,6 +744,15 @@ impl TextTarget {
         }))
     }
 
+    /// 是否在 `tree` 的容器 `id` 中。
+    pub(crate) fn inside(&self, tree: &PageTree, id: &str) -> bool {
+        let own = match &self.id {
+            Some(id) => tree.path(id),
+            None => Some(&*self.path),
+        };
+        (own.zip(tree.path(id))).is_some_and(|(own, outer)| own.starts_with(outer))
+    }
+
     /// 删除前面的兄弟节点时，沿共享子树核对匿名节点的新位置。
     pub(super) fn refresh(target: &mut Arc<Self>, old: &PageTree, new: &PageTree) -> bool {
         if target.id.is_some() {
@@ -718,6 +815,8 @@ pub(crate) struct PageTree {
     pub roots: Nodes,
     /// 是否使用宽正文列。
     pub wide: bool,
+    /// 选中文字的右键菜单中附加的菜单项：标识和文字。
+    pub selection_menu: Arc<[(String, String)]>,
     /// 内容的版本号，每棵新的或改过的树各不相同，布局据此判断是否重排。
     pub revision: u64,
     /// 内容中是否有动画节点（含未显示的标签页中的），没有时不必为播放做任何事。
@@ -736,6 +835,7 @@ impl PageTree {
         let mut tree = Self {
             roots: roots.into(),
             wide: false,
+            selection_menu: Arc::default(),
             revision: 0,
             animated: false,
             players: Vec::new(),
@@ -764,6 +864,7 @@ impl PageTree {
     pub(in crate::app::plugins) fn hash(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
         self.wide.hash(&mut hasher);
+        self.selection_menu.hash(&mut hasher);
         self.roots.hash(&mut hasher);
         hasher.finish()
     }
@@ -782,7 +883,7 @@ impl PageTree {
     }
 
     /// 按文档顺序返回输入框，包括隐藏的标签页中的输入框。
-    pub(super) fn inputs(&self) -> impl Iterator<Item = (&str, &NodeKind)> {
+    pub(in crate::app) fn inputs(&self) -> impl Iterator<Item = (&str, &NodeKind)> {
         self.inputs
             .iter()
             .filter_map(|id| self.find(id).map(|node| (id.as_ref(), &node.kind)))
@@ -880,6 +981,9 @@ impl PageTree {
             let Some(&child) = path.get(level + 1) else {
                 return Some(node);
             };
+            if matches!(node.kind, NodeKind::Box { open: false, .. }) {
+                return None;
+            }
             if let NodeKind::Tabs {
                 accordion,
                 selected,
@@ -1219,6 +1323,7 @@ fn replace_at(
                 selected,
                 children,
                 accordion,
+                ..
             } = &mut Arc::make_mut(&mut parent.payload).kind
         {
             let at = usize::from(rest[0]);

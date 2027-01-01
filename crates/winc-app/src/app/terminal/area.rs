@@ -8,11 +8,24 @@ use crate::app::workspace::panes::{PaneRects, TabDrop};
 
 impl App {
     /// 编辑器中的终端标签所在的终端栏。
-    pub(in crate::app) fn editor_terminal_group(&self, document: DocumentId) -> Option<usize> {
+    pub(crate) fn editor_terminal_group(&self, document: DocumentId) -> Option<usize> {
         self.terminal
             .groups
             .iter()
             .position(|group| group.editor == Some(document))
+    }
+
+    /// 编辑器中的终端栏只持有一个标签。
+    pub(crate) fn editor_terminal_tab(&self, document: DocumentId) -> Option<&TermTab> {
+        let at = self.editor_terminal_group(document)?;
+        self.terminal.group_tabs(at).first()
+    }
+
+    /// 还未启动的编辑器终端也保留通用终端图标。
+    pub(crate) fn editor_terminal_icon(&self, document: DocumentId) -> TabIcon {
+        self.editor_terminal_tab(document)
+            .map(|tab| tab.tab_icon(self, self.terminal_right()))
+            .unwrap_or_default()
     }
 
     /// 当前终端位于编辑器标签里。
@@ -97,7 +110,7 @@ impl App {
         }
     }
 
-    /// 编辑区中的终端标签显示终端的名字（[`TermTab::label`]）：自定名称、程序设的标题或前台
+    /// 编辑区中的终端标签沿用面板的名字（[`TermTab::tab_label`]）：自定名称、程序设的标题或前台
     /// 进程变化后调用；返回是否有标签的名字变了。
     pub(in crate::app) fn sync_terminal_editor_titles(&mut self) -> bool {
         let mut changed = false;
@@ -111,9 +124,9 @@ impl App {
             let Some(doc) = self.editor.document_mut(document) else {
                 continue;
             };
-            let name = tab.label();
-            if doc.title.as_deref() != Some(name) {
-                doc.title = Some(name.to_owned());
+            let name = tab.tab_label();
+            if doc.title.as_deref() != Some(name.as_ref()) {
+                doc.title = Some(name.into_owned());
                 changed = true;
             }
         }
@@ -276,8 +289,6 @@ impl App {
         let t = &mut self.terminal;
         t.want_shells.resize(t.want.len(), None);
         t.want_shells.push(shell);
-        t.want_tmux_sessions.resize(t.want.len(), None);
-        t.want_tmux_sessions.push(None);
         t.want_into.resize(t.want.len(), None);
         t.want_into.push(None);
         t.want_editor.resize(t.want.len(), None);
@@ -312,7 +323,7 @@ impl App {
         });
         let Some(tab) = tab else { return };
         self.make_room_for_editor();
-        let index = self.editor.new_terminal(tab.label());
+        let index = self.editor.new_terminal(&tab.tab_label());
         let document = self.editor.documents[index].id;
         if self.terminal.groups.is_empty() {
             self.terminal.groups.push(TermGroup::empty(1.0));
@@ -421,19 +432,19 @@ impl App {
         };
         self.terminal.cancel_group_wants(at);
         let ids = self.with_terminal_group(at, |app| {
-            let all: Vec<(u16, bool)> = (app.terminal.tabs.iter().flat_map(TermTab::panes))
-                .map(|tab| (tab.id, tab.output.is_some()))
-                .collect();
-            if let Some(client) = &app.terminal.client {
-                for &(tab, saved) in &all {
+            let mut ids = Vec::new();
+            for pane in app.terminal.tabs.iter().flat_map(TermTab::panes) {
+                let tab = pane.id;
+                ids.push(tab);
+                app.window.session_due |= pane.keep;
+                if let Some(client) = &app.terminal.client {
                     // 用户关掉的终端以后不再恢复，保存的输出一并删掉。
-                    if saved {
+                    if pane.output.is_some() {
                         client.send(&ToHelper::Record { tab, save: false });
                     }
                     client.send(&ToHelper::Close { tab });
                 }
             }
-            let ids: Vec<u16> = all.into_iter().map(|(id, _)| id).collect();
             app.terminal.tabs.clear();
             ids
         });
@@ -446,39 +457,21 @@ impl App {
         self.terminal.release_idle_client();
     }
 
-    pub(in crate::app) fn stop_editor_tmux(&mut self, group: usize) {
-        for tab in self
-            .terminal
-            .group_tabs(group)
-            .iter()
-            .flat_map(TermTab::panes)
-        {
-            self.terminal.stop_tmux(tab);
-            self.window.session_due |= tab.tmux_session.is_some();
-        }
-    }
-
     /// 关闭指定编辑器终端标签前确认其中正在运行的程序，不影响其他终端。
     pub(in crate::app) fn confirm_editor_terminal_tabs(
         &mut self,
         documents: &[DocumentId],
     ) -> bool {
-        if self.window.handle.is_none()
-            || self.config.terminal_confirm_close == Some(false)
-            || !self
-                .terminal
-                .groups
-                .iter()
-                .any(|group| group.editor.is_some_and(|id| documents.contains(&id)))
-        {
-            return false;
-        }
-        let pane = self.editor.panes.focused;
-        let target = TmuxClose::Editor(pane, documents.to_vec());
-        let panes = target.panes(self);
-        !panes.is_empty()
-            && (self.check_tmux_close(target, &panes)
-                || self.confirm_terminal_quit(CloseRequest::Tabs(pane, documents.to_vec())))
+        let has_terminal = self
+            .terminal
+            .groups
+            .iter()
+            .any(|group| group.editor.is_some_and(|id| documents.contains(&id)));
+        has_terminal
+            && self.confirm_terminal_quit(CloseRequest::Tabs(
+                self.editor.panes.focused,
+                documents.to_vec(),
+            ))
     }
 
     /// 面板终端拖入编辑器的目标，与文件标签使用相同的边缘拆分和标签插入位置。
@@ -562,7 +555,7 @@ impl App {
     /// 未把终端放回临时展开的空面板时恢复原来的收起状态。
     pub(in crate::app) fn finish_terminal_drag_panel(&mut self) {
         if std::mem::take(&mut self.terminal.drag_opened)
-            && !self.terminal.dock_has_tabs(Dock::Primary)
+            && !self.dock_has_terminal_content(Dock::Primary)
         {
             self.set_terminal_open(false);
             self.terminal.primary.motion = None;

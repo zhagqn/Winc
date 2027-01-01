@@ -46,6 +46,7 @@ pub(crate) fn title_mark(key: &str, count: usize, title: &str) -> u64 {
 }
 
 type LinkStops = HashMap<u64, Vec<(Arc<str>, Arc<str>)>>;
+type DisclosureFold = (Option<usize>, Option<usize>, Instant, f32);
 
 /// 标签组第 `at` 个子节点显示的标题，没有标题时为它的序号。
 pub(crate) fn tab_title(titles: &[String], at: usize) -> Cow<'_, str> {
@@ -170,6 +171,8 @@ type ScrollAnchor = (Option<Arc<str>>, Arc<str>, Option<Arc<str>>, f32);
 pub(crate) enum Reveal {
     /// 仅定位节点。
     Node(String),
+    /// 定位节点并使其位于可见范围的顶端。
+    Top(String),
     /// 定位后接收输入，可指定将光标移至开头或末尾。
     Field(String, Option<bool>),
 }
@@ -178,7 +181,7 @@ impl std::ops::Deref for Reveal {
     type Target = str;
     fn deref(&self) -> &str {
         match self {
-            Self::Node(id) | Self::Field(id, _) => id,
+            Self::Node(id) | Self::Top(id) | Self::Field(id, _) => id,
         }
     }
 }
@@ -215,6 +218,17 @@ pub(crate) struct PageView {
     pub anims: HashMap<Arc<str>, AnimState>,
     /// 各标签组中用户的选择。
     choices: Vec<TabChoice>,
+    /// 轻量披露行最近一次开合变化的时间，用于平滑旋转小箭头。
+    pub(crate) disclosures: HashMap<(Arc<str>, u16), (bool, Instant)>,
+    /// 可折叠容器（`box.open`）的展开收起动画状态（目标展开态、起始时刻、当前展开比例）。
+    folds: HashMap<Arc<str>, (bool, Instant, f32)>,
+    /// 轻量披露面板（`tabs(kind: "disclosure")`）的内容展开收起动画状态
+    /// （目标展开项、动画期间展示的项、起始时刻、当前展开比例）。
+    disclosure_folds: HashMap<Arc<str>, DisclosureFold>,
+    /// 上次同步折叠动画时的页面内容版本；无动画且版本未变时跳过全树遍历。
+    folds_revision: Option<u64>,
+    /// 是否有容器或披露面板的折叠动画正在进行。
+    folds_animating: bool,
     /// 内容中各树形列表的展开和选中状态，见 [`PluginPage::sync_trees`]。
     pub trees: HashMap<Arc<str>, TreeState>,
     /// 显示状态的版本号，选择或折叠块的开合变化时加一，布局据此判断是否重排。
@@ -235,6 +249,8 @@ pub(crate) struct PageView {
     pub offsets: HashMap<Arc<str>, f32>,
     /// 最近一次手动滚动页面或容器的时刻。
     pub(in crate::app) scrolled: Option<Instant>,
+    /// 当前这次滚动所停留的容器，见 `NodeKind::Box` 的 `scroll_contain`。
+    pub(in crate::app) held: Option<Arc<str>>,
     /// 最近一次拖动的滚动条实例。
     pub(in crate::app) dragged: Option<winc_layout::Scrollbar>,
     /// 内容更新前从内向外记录的可见节点。
@@ -242,7 +258,7 @@ pub(crate) struct PageView {
     /// 等待新布局完成后定位的节点。
     pub reveal: Option<Reveal>,
     /// 最近报告的页尾状态和下次允许发送的时刻。
-    pub(in crate::app::plugins) near_end: Option<(bool, Instant)>,
+    pub(in crate::app::plugins) scroll_report: Option<(crate::plugin_page::PageScroll, Instant)>,
 }
 
 /// 页面中的一个标签组。
@@ -259,6 +275,183 @@ pub(crate) struct TabsInfo {
 }
 
 impl PageView {
+    /// 推进页面内所有可折叠容器与轻量披露面板的展开收起动画，返回是否仍有动画进行中。
+    pub(crate) fn sync_folds(&mut self, tree: &super::PageTree) -> bool {
+        if !self.folds_animating && self.folds_revision == Some(tree.revision) {
+            return false;
+        }
+        const DURATION: f32 = 0.15;
+        let now = Instant::now();
+        let settled = now.checked_sub(Duration::from_secs(1)).unwrap_or(now);
+        let mut animating = false;
+        let mut path = Vec::new();
+        let mut changed = false;
+
+        fn step_fold(started: Instant, now: Instant, opening: bool) -> (f32, bool) {
+            let raw =
+                (now.saturating_duration_since(started).as_secs_f32() / DURATION).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - raw).powi(3);
+            let next = if opening { eased } else { 1.0 - eased };
+            (next, raw < 1.0)
+        }
+
+        fn walk(
+            view: &mut PageView,
+            nodes: &Nodes,
+            path: &mut Vec<u16>,
+            now: Instant,
+            settled: Instant,
+            animating: &mut bool,
+            changed: &mut bool,
+        ) {
+            for (at, node) in nodes.iter().enumerate() {
+                path.push(at as u16);
+                match &node.kind {
+                    NodeKind::Box {
+                        open,
+                        rail,
+                        children,
+                        ..
+                    } => {
+                        if let Some(id) = node
+                            .id
+                            .as_ref()
+                            .filter(|id| *rail || !*open || view.folds.contains_key(*id))
+                        {
+                            let target = if *open { 1.0 } else { 0.0 };
+                            if view.folds.len() >= 192 && !view.folds.contains_key(id) {
+                                view.folds.retain(|_, (_, _, t)| *t > 0.0 && *t < 1.0);
+                            }
+                            let entry = view
+                                .folds
+                                .entry(Arc::clone(id))
+                                .or_insert((*open, settled, target));
+                            if entry.0 != *open {
+                                entry.0 = *open;
+                                entry.1 = now;
+                            }
+                            let (next, active) = step_fold(entry.1, now, *open);
+                            if (next - entry.2).abs() > 0.0005 {
+                                entry.2 = next;
+                                *changed = true;
+                            }
+                            *animating |= active;
+                        }
+                        walk(view, children, path, now, settled, animating, changed);
+                    }
+                    NodeKind::Tabs {
+                        accordion: true,
+                        subtle: true,
+                        selected,
+                        children,
+                        ..
+                    } => {
+                        let key: Arc<str> = Arc::from(&*tabs_key(node.id.as_ref(), path));
+                        let open = view.open_child(&key, true, *selected, children.len());
+                        let init_t = if open.is_some() { 1.0 } else { 0.0 };
+                        if view.disclosure_folds.len() >= 128
+                            && !view.disclosure_folds.contains_key(&key)
+                        {
+                            view.disclosure_folds
+                                .retain(|_, (_, _, _, t)| *t > 0.0 && *t < 1.0);
+                        }
+                        let entry = view
+                            .disclosure_folds
+                            .entry(key)
+                            .or_insert((open, open, settled, init_t));
+                        if entry.0 != open {
+                            if open.is_some() {
+                                entry.1 = open;
+                            }
+                            entry.0 = open;
+                            entry.2 = now;
+                        }
+                        let (next, active) = step_fold(entry.2, now, open.is_some());
+                        if !active && open.is_none() {
+                            entry.1 = None;
+                        }
+                        if (next - entry.3).abs() > 0.0005 {
+                            entry.3 = next;
+                            *changed = true;
+                        }
+                        *animating |= active;
+                        if let Some(shown) = entry.1
+                            && shown < children.len()
+                        {
+                            path.push(shown as u16);
+                            walk(
+                                view,
+                                children[shown].children(),
+                                path,
+                                now,
+                                settled,
+                                animating,
+                                changed,
+                            );
+                            path.pop();
+                        }
+                    }
+                    NodeKind::Tabs {
+                        accordion,
+                        selected,
+                        children,
+                        ..
+                    } => {
+                        let key = tabs_key(node.id.as_ref(), path);
+                        if let Some(at) =
+                            view.open_child(&key, *accordion, *selected, children.len())
+                            && at < children.len()
+                        {
+                            path.push(at as u16);
+                            walk(
+                                view,
+                                children[at].children(),
+                                path,
+                                now,
+                                settled,
+                                animating,
+                                changed,
+                            );
+                            path.pop();
+                        }
+                    }
+                    _ => {}
+                }
+                path.pop();
+            }
+        }
+
+        walk(
+            self,
+            &tree.roots,
+            &mut path,
+            now,
+            settled,
+            &mut animating,
+            &mut changed,
+        );
+        if changed {
+            self.revision += 1;
+        }
+        self.folds_revision = Some(tree.revision);
+        self.folds_animating = animating;
+        animating
+    }
+
+    /// 返回带标识容器 `id` 当前的展开比例（0.0 = 完全收起，1.0 = 完全展开）。
+    pub(crate) fn fold_factor(&self, id: Option<&Arc<str>>, open: bool) -> f32 {
+        id.and_then(|id| self.folds.get(id))
+            .map_or(if open { 1.0 } else { 0.0 }, |&(_, _, t)| t)
+    }
+
+    /// 返回轻量披露面板 `key` 当前需要绘制的子节点索引及展开比例（含收起过渡期间）。
+    pub(crate) fn disclosure_panel(&self, key: &str, open: Option<usize>) -> Option<(usize, f32)> {
+        if let Some(&(_, shown, _, t)) = self.disclosure_folds.get(key) {
+            return shown.filter(|_| t > 0.0).map(|at| (at, t));
+        }
+        open.map(|at| (at, 1.0))
+    }
+
     /// 按本地取值 `patches` 更新紧凑下拉菜单的当前项，有变化时使布局失效。
     pub(crate) fn sync_picks(&mut self, patches: &HashMap<Arc<str>, super::controls::Widget>) {
         use super::controls::Widget;
@@ -303,7 +496,8 @@ impl PageView {
             .clamp(0.0, max)
     }
 
-    fn store_offset(&mut self, id: &Arc<str>, offset: f32, max: f32, end: bool) {
+    /// 绘制同步视口时保存偏移，不使当前帧已登记的命中范围失效。
+    pub(crate) fn sync_offset(&mut self, id: &Arc<str>, offset: f32, max: f32, end: bool) {
         if end && offset == max {
             self.offsets.remove(id);
         } else if let Some(old) = self.offsets.get_mut(id) {
@@ -318,12 +512,7 @@ impl PageView {
         if self.offset(id, max, end) != offset {
             self.geometry += 1;
         }
-        self.store_offset(id, offset, max, end);
-    }
-
-    /// 绘制同步视口时保存偏移，不使当前帧已登记的命中范围失效。
-    pub(crate) fn sync_offset(&mut self, id: &Arc<str>, offset: f32, max: f32, end: bool) {
-        self.store_offset(id, offset, max, end);
+        self.sync_offset(id, offset, max, end);
     }
 
     /// 焦点键为 `key` 的标签组打开的子节点：用户的选择仍有效时按选择，否则按插件给出的取值
@@ -378,6 +567,7 @@ impl PageView {
         if let Some(value) = value {
             choice.cursor = value;
         }
+        self.folds_revision = None;
         self.revision += 1;
     }
 
@@ -434,16 +624,19 @@ impl PluginPage {
             return;
         };
         if self.view.anim_revision != tree.revision {
+            let mut across = tree.item_trees();
+            across.retain(|(_, list)| list.scroll_x);
             self.view.offsets.retain(|id, _| {
-                matches!(
-                    tree.scroll_box(id).map(|node| &node.kind),
-                    Some(NodeKind::DocumentView(_))
-                        | Some(NodeKind::Box {
-                            max_height: Some(_),
-                            ..
-                        })
-                        | Some(NodeKind::Box { grow: true, .. })
-                )
+                across.iter().any(|(key, _)| *key == id)
+                    || matches!(
+                        tree.scroll_box(id).map(|node| &node.kind),
+                        Some(NodeKind::DocumentView(_))
+                            | Some(NodeKind::Box {
+                                max_height: Some(_),
+                                ..
+                            })
+                            | Some(NodeKind::Box { grow: true, .. })
+                    )
             });
         }
         if !self.view.toggled.is_empty() || !self.view.links.is_empty() {
@@ -638,6 +831,14 @@ impl PluginPage {
         ))
     }
 
+    /// 选中文字的右键菜单中附加的菜单项，页面脱离进程后没有。
+    pub(in crate::app::plugins) fn selection_menu(&self) -> Arc<[(String, String)]> {
+        match &self.state {
+            PageState::Ready(tree) if !self.detached() => tree.selection_menu.clone(),
+            _ => Arc::default(),
+        }
+    }
+
     /// 等待附件期间节点可能被替换、隐藏或禁用。富文本链接和图片热点没有独立的节点。
     pub(in crate::app::plugins) fn accepts_action(&self, event: &PageEvent) -> bool {
         let PageState::Ready(tree) = &self.state else {
@@ -647,22 +848,26 @@ impl PluginPage {
             PageEvent::Activate(id) => tree
                 .visible(id, &self.view)
                 .is_some_and(|n| n.kind.activatable()),
-            PageEvent::ClickItem { id, item } | PageEvent::Expand { id, item, .. } => self
+            PageEvent::ClickItem { id, item, .. } => self.visible_tree_item(id, item).is_some(),
+            PageEvent::Expand { id, item, .. } => self
                 .item_tree(id)
                 .is_some_and(|items| items.find(item).is_some()),
-            PageEvent::Click(id) if tree.contains(id) => {
+            PageEvent::NodeMenu { id, item, entry } => (self.node_menu(id, item.as_deref()))
+                .is_some_and(|menu| menu.iter().any(|own| *own.id == **entry && !own.disabled)),
+            PageEvent::Click(id, _) if tree.contains(id) => {
                 matches!(self.action_of(id), Some(PageAction::Click(_)))
                     || tree
                         .visible(id, &self.view)
                         .is_some_and(|n| n.kind.clickable())
             }
-            PageEvent::Click(id) => any_node(
+            PageEvent::Click(id, _) => any_node(
                 &tree.roots,
                 &mut Vec::new(),
                 Some(&self.view),
                 &mut |node, _| {
                     match &node.kind {
                     NodeKind::Media(media) => media.hotspots.iter().any(|spot| spot.id.as_deref() == Some(id)),
+                    NodeKind::Code { action: Some(action), .. } => &*action.id == id,
                     NodeKind::Rich(rich) => node.linked.iter().any(|&i| {
                         matches!(&rich.spans[i].style.link, Some(LinkTarget::Click(key)) if &**key == id)
                     }),
@@ -672,6 +877,15 @@ impl PluginPage {
             ),
             _ => true,
         }
+    }
+
+    /// 返回输入框 `id` 之后（`back` 为真时之前）可以聚焦的输入框，没有时返回 `None`。
+    pub(in crate::app::plugins) fn field_beside(&self, id: &str, back: bool) -> Option<String> {
+        let mut fields = self.stops(None);
+        fields.retain(|(_, action)| *action == PageAction::Field);
+        let at = fields.iter().position(|(key, _)| **key == *id)?;
+        let next = if back { at.checked_sub(1)? } else { at + 1 };
+        fields.get(next).map(|(key, _)| key.to_string())
     }
 
     /// 指定焦点时只构造与之相符的动作。
@@ -859,7 +1073,10 @@ impl Stops<'_> {
                     path.pop();
                 }
             }
-            NodeKind::Box { children, .. } => {
+            NodeKind::Box { open, children, .. } => {
+                if !*open {
+                    return;
+                }
                 for (at, child) in children.iter().enumerate() {
                     path.push(at as u16);
                     self.visit(child, path);

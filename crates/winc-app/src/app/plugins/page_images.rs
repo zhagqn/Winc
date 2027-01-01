@@ -481,9 +481,11 @@ impl PageImages {
             }) = self.slots.get_mut(&path)
             {
                 pixels.retain(|px| {
-                    self.shown
-                        .get(&path)
-                        .is_some_and(|sizes| sizes.contains(&(px.width, px.height)))
+                    (px.width <= 96 && px.height <= 96)
+                        || self
+                            .shown
+                            .get(&path)
+                            .is_some_and(|sizes| sizes.contains(&(px.width, px.height)))
                 });
                 *picture = None;
             }
@@ -542,6 +544,16 @@ impl App {
         let plugins = self.plugins.as_ref()?;
         let blob = source.resolve(doc, &plugins.pages, &plugins.code)?;
         Some(image_id(blob, self.palette.text))
+    }
+
+    /// 取出插件页面 `doc` 中图片 `source` 对应的原始字节。
+    pub(in crate::app) fn page_image_blob(
+        &self,
+        doc: DocumentId,
+        source: &MediaSource,
+    ) -> Option<Blob> {
+        let plugins = self.plugins.as_ref()?;
+        source.resolve(doc, &plugins.pages, &plugins.code).cloned()
     }
 
     /// 记录本帧显示的页面，在重排或页面重新出现后更新依赖的图片。

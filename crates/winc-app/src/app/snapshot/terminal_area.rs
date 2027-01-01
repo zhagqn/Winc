@@ -27,30 +27,71 @@ fn terminal_app(name: &str) -> (App, PathBuf, DocumentId) {
 }
 
 #[cfg(unix)]
+fn kept_editor_and_panel(name: &str) -> (App, PathBuf, PathBuf) {
+    let (mut app, dir, _) = terminal_app(name);
+    app.store.state_path = Some(dir.join("state.json"));
+    app.terminal.tabs.push(TermTab::new(2, app.terminal_size()));
+    let log = app.attach_recording_helper(&dir);
+    app.keep_terminal(1, true);
+    app.keep_terminal(2, true);
+    assert_eq!(app.terminal_keeps_running(1), Some(true));
+    assert_eq!(app.terminal_keeps_running(2), Some(true));
+    app.move_terminal_to_editor();
+    assert!(app.editor.active().unwrap().terminal);
+    (app, dir, log)
+}
+
+#[cfg(unix)]
 #[test]
-fn closing_a_tmux_editor_tab_stops_only_its_own_session() {
+fn leaving_a_folder_keeps_editor_and_panel_terminals() {
     use winc_pty::protocol::ToHelper;
 
-    let (mut app, dir, _) = terminal_app("terminal-editor-tmux-close");
-    app.terminal.tabs[0].tmux_session = Some("winc-editor".into());
-    let mut other = TermTab::new(2, app.terminal_size());
-    other.tmux_session = Some("winc-panel".into());
-    app.terminal.tabs.push(other);
-    let log = app.attach_recording_helper(&dir);
-    app.move_terminal_to_editor();
+    for switch in [false, true] {
+        let (mut app, dir, log) = kept_editor_and_panel(&format!("terminal-leave-{switch}"));
+        app.set_terminal_open(false);
+        let original = app.terminal_session_with_tabs(&[]).unwrap().kept;
+        assert_eq!(original.len(), 2);
+        assert!(original.iter().all(|name| !name.is_empty()));
+        if switch {
+            let next = dir.join("src");
+            app.switch_folder(&next);
+            assert_eq!(app.session_key(), Some(next));
+        } else {
+            app.close_folder();
+            assert!(app.session_key().is_none());
+        }
+        assert!(!app.terminal_connected());
+        let saved = app.state.session_for(&dir).unwrap();
+        assert_eq!(saved.terminal.as_ref().unwrap().kept, original);
+        for message in app.sent_to_helper(&log) {
+            assert!(!matches!(message, ToHelper::Close { .. }), "{message:?}");
+        }
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn closing_a_kept_editor_tab_closes_only_its_own_session() {
+    use winc_pty::protocol::ToHelper;
+
+    let (mut app, dir, log) = kept_editor_and_panel("terminal-editor-keep-close");
     let index = app.editor.active.unwrap();
-    assert!(app.editor.documents[index].terminal);
+    app.window.session_due = false;
     app.close_tab(index);
-    let stops: Vec<_> = app
+    let closed: Vec<_> = app
         .sent_to_helper(&log)
         .into_iter()
         .filter_map(|message| match message {
-            ToHelper::Stop { tab } => Some(tab),
+            ToHelper::Close { tab } => Some(tab),
             _ => None,
         })
         .collect();
-    assert_eq!(stops, [1]);
+    assert_eq!(closed, [1]);
+    assert!(app.window.session_due);
     assert_eq!(app.terminal.tab().unwrap().id, 2);
+    assert_eq!(app.terminal_keeps_running(2), Some(true));
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -124,5 +165,36 @@ fn renaming_a_split_terminal_survives_repainting_the_other_pane() {
     app.finish_terminal_rename(true);
     let titles = [left, right].map(|id| app.editor.document(id).unwrap().title.as_deref());
     assert_eq!(titles, [Some("session"), Some("server")]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn double_clicking_an_editor_terminal_tab_renames_it() {
+    let (mut app, dir, _) = terminal_app("terminal-editor-double-click-rename");
+    app.move_terminal_to_editor();
+    paint(&mut app);
+    let index = app.editor.active.unwrap();
+    let tab = app
+        .hits
+        .tabs
+        .iter()
+        .find(|hit| hit.index == index)
+        .unwrap()
+        .tab;
+    let at = (tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
+    click(&mut app, at);
+    app.on_mouse_down(MouseButton::Left);
+    assert!(app.terminal.rename.is_none());
+    app.on_mouse_up(MouseButton::Left);
+    assert_eq!(app.focus, Focus::TerminalRename);
+    assert!(app.terminal.rename.is_some());
+    paint(&mut app);
+    app.on_ime(winit::event::Ime::Commit("server".into()));
+    app.finish_terminal_rename(true);
+    assert_eq!(app.terminal.tab().unwrap().name, "server");
+    assert_eq!(
+        app.editor.active().unwrap().title.as_deref(),
+        Some("server")
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }

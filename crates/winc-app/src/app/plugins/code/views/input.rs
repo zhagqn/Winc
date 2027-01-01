@@ -2,13 +2,13 @@
 
 use super::*;
 use text::{Link, Selection};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 pub(super) struct Gesture {
     pub(super) view: u64,
     snapshot: u64,
     start: (f32, f32),
-    extending: bool,
+    modifiers: ModifiersState,
     link: Option<(usize, usize, Link)>,
     pub(super) moved: bool,
     pub(super) count: u8,
@@ -233,6 +233,14 @@ impl App {
             .map(|m| m.view)
     }
 
+    /// 坐标处是否为编辑区或分栏预览中页面的文档视图。
+    pub(in crate::app) fn on_document_view(&self, x: f32, y: f32) -> bool {
+        self.plugins.is_some()
+            && self
+                .page_at(x, y)
+                .is_some_and(|doc| self.under(doc, (x, y)).is_some())
+    }
+
     /// 指针所指的位置是链接或正文。
     pub(in crate::app) fn document_hover(&self) -> Option<bool> {
         let v = self.views()?;
@@ -246,6 +254,9 @@ impl App {
             return Some(true);
         }
         let (i, x, y) = m.point(pos)?;
+        if self.command_held() && m.live.is_some() && m.book.as_ref().is_some_and(|b| b.mapped) {
+            return Some(true);
+        }
         v.layers
             .get(m, i)?
             .nearest(x, y)?
@@ -276,7 +287,8 @@ impl App {
                 return true;
             }
         }
-        let shift = self.pointer.modifiers.shift_key();
+        let modifiers = self.pointer.modifiers;
+        let shift = modifiers.shift_key();
         let count = if shift {
             1
         } else {
@@ -312,7 +324,7 @@ impl App {
             view,
             snapshot: m.snapshot,
             start: pos,
-            extending: shift,
+            modifiers,
             link: if count == 1 && !shift {
                 m.link(&v.layers, pos)
             } else {
@@ -370,7 +382,7 @@ impl App {
 
     /// 内部位置直接滚动，外部地址须从提示条确认。
     pub(in crate::app) fn release_document(&mut self, doc: DocumentId) {
-        if self.ink_move(doc, true) {
+        if self.ink_move(doc, true) || self.mark_selected_text(doc) {
             return;
         }
         let pos = self.pointer.mouse;
@@ -385,7 +397,7 @@ impl App {
         {
             return;
         }
-        let shift = self.pointer.modifiers.shift_key();
+        let primary = Self::command_modifier(d.modifiers);
         let Some(v) = self.views_mut() else { return };
         let Some(m) = v.mounts.iter_mut().find(|m| m.view == d.view) else {
             return;
@@ -393,8 +405,8 @@ impl App {
         if m.snapshot != d.snapshot {
             return;
         }
-        if d.link.is_none() && !d.extending && !shift {
-            if m.jump_at(pos) {
+        if d.link.is_none() && !d.modifiers.shift_key() {
+            if primary && m.jump_at(pos) {
                 let plugin = m.plugin.clone();
                 self.code_interacted(&plugin);
             }
@@ -407,11 +419,17 @@ impl App {
             return;
         };
         if let Some(point) = m.point(pos) {
-            self.follow_document_link(d.view, link, point);
+            self.follow_document_link(d.view, link, point, d.modifiers);
         }
     }
 
-    fn follow_document_link(&mut self, view: u64, link: Link, (index, x, y): (usize, f32, f32)) {
+    fn follow_document_link(
+        &mut self,
+        view: u64,
+        link: Link,
+        (index, x, y): (usize, f32, f32),
+        modifiers: ModifiersState,
+    ) {
         match link {
             Link::Id(id) => {
                 let Some(m) = self
@@ -420,7 +438,9 @@ impl App {
                 else {
                     return;
                 };
+                let modifiers = editor_keys::modifier_names(modifiers);
                 let position = Json::object([
+                    ("modifiers", modifiers),
                     ("view", number(view)),
                     ("snapshot", number(m.snapshot)),
                     (
@@ -476,7 +496,7 @@ impl App {
             return true;
         }
         let ticket = if !all && self.document_selection(doc).is_some() {
-            self.clipboard.image_ticket().at()
+            self.clipboard.write_ticket().at()
         } else {
             0
         };
@@ -586,6 +606,23 @@ impl App {
         }
     }
 
+    /// 页面 `doc` 中标识为 `id` 的节点是否为文档视图。
+    pub(in crate::app) fn has_document_view(&self, doc: DocumentId, id: &str) -> bool {
+        self.views()
+            .is_some_and(|v| (v.mounts.iter()).any(|m| m.doc == doc && *m.id == *id && !m.retired))
+    }
+
+    /// 把页面 `doc` 中文档视图 `id` 的横向位移设为 `x`。
+    pub(in crate::app) fn set_document_x(&mut self, doc: DocumentId, id: &str, x: f32) {
+        if let Some(m) = self.views_mut().and_then(|v| {
+            (v.mounts.iter_mut()).find(|m| m.doc == doc && *m.id == *id && !m.retired)
+        }) && let Some(book) = &m.book
+        {
+            m.port.x = f64::from(x);
+            m.port.pan(book, 0.);
+        }
+    }
+
     /// 文档获得焦点时优先处理导航键。
     pub(in crate::app) fn document_key(&mut self, doc: DocumentId, key: &Key) -> bool {
         if matches!(key, Key::Named(NamedKey::Tab))
@@ -631,7 +668,7 @@ impl App {
         {
             let point = (*i, rect.x + rect.w / 2., rect.y + rect.h / 2.);
             let link = link.clone();
-            self.follow_document_link(view, link, point);
+            self.follow_document_link(view, link, point, self.pointer.modifiers);
             return true;
         }
         m.port.link = None;

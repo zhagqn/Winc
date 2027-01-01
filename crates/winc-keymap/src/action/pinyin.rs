@@ -98,6 +98,8 @@ impl Action {
             CopyFileName => "fuzhiwenjianming fzwjm",
             CopyAsPrompt => "fuzhiweitishici fzwtsc",
             CopyReference => "fuzhidaimayinyong fzdmyy",
+            CopyGitWebLink => "fuzhicangkuwangyelianjie fzckwylj",
+            OpenGitWebLink => "zailiulanqizhongdakaicangkuwenjian zllqzdkckwj",
             CopyAbsoluteReference => "fuzhidaimayinyongjueduilujing fzdmyyjdlj",
             RevealInFinder => {
                 if cfg!(target_os = "macos") {
@@ -258,9 +260,13 @@ impl Action {
             ClearBookmarks => "qingchusuoyoushuqian qcsysq",
             Format => "geshihuawendang gshwd",
             FormatSelection => "geshihuasuoxuanneirong gshsxnr",
+            FormatSelectionWith => {
+                "shiyongzhidingyuyangeshihuasuoxuanneirong syzdyygshsxnr geshihuasuoxuanneirong"
+            }
             Fix => "xiufuwenti xfwt",
             CompareWithClipboard => "yujiantiebanbijiao yjtbbj",
             CompareWithSaved => "yuyibaocundebanbenbijiao yybcdbbbj",
+            CompareOpenTabs => "bijiaoyidakaidebiaoqian bjydkdbq",
             Find => "chazhao cz",
             Replace => "tihuan th",
             FindNext => "chazhaoxiayige czxyg",
@@ -287,9 +293,13 @@ impl Action {
             PreviewSelected => "dakaijiaodianbaoliuzaiwenjianshu dkjdblzwjs",
             FindInFolder => "zaimuluzhongchazhao zmlzcz",
             CollapseAllFolders => "zhediesuoyoumulu zdsyml",
+            ToggleHiddenFiles => "xianshiyincangwenjian xsycwj",
             ToggleSidebar => "xianshihuoyincangcelan xshyccl",
             FocusSidebar => "jujiaodaocelan jjdcl",
             ShowFiles => "xianshihuoyincangwenjian xshycwj",
+            ShowOpenEditors => {
+                "xianshihuoyincangyidakaidebianjiqi xianshihuoyincangyidaka xshycydk"
+            }
             ShowOutline => "xianshihuoyincangdagang xshycdg",
             ToggleProblems => "xianshihuoyincangwentimianban xshycwtmb",
             OpenInBrowser => "zailiulanqizhongdakai zllqzdk",
@@ -420,6 +430,7 @@ impl Action {
             ShowDebugPanel => "xianshitiaoshimianban xstsmb",
             SendHttpRequest => "fasongqingqiu fsqq",
             ClearTerminal => "zhongduanqingchu zdqc qingchu qc",
+            TerminalRecentDirs => "zhongduanzhuandaozuijinshiyongdemulu zdzdzjsydml mulu ml",
             TerminalCopy => "zhongduanfuzhi zdfz fuzhi fz",
             TerminalPaste => "zhongduanzhantie zdzt zhantie zt",
             NewTerminal => "xinjianzhongduan xjzd",
